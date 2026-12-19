@@ -87,6 +87,11 @@
         <TextBlock x:Name="LenText" FontSize="11.5" Foreground="{StaticResource TextDim}" HorizontalAlignment="Center"/>
         <TextBlock x:Name="OutText" FontFamily="Consolas" FontSize="11.5" Foreground="{StaticResource Io}" HorizontalAlignment="Right"/>
       </Grid>
+      <!-- Shown when the screen delivered far fewer distinct frames than recorded (e.g. frame generation) -->
+      <StackPanel x:Name="FrameNote" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+        <TextBlock Text="&#xE946;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="{StaticResource Io}" VerticalAlignment="Top" Margin="0,2,7,0"/>
+        <TextBlock x:Name="FrameNoteText" FontSize="11.5" Foreground="{StaticResource TextDim}" TextWrapping="Wrap" MaxWidth="820"/>
+      </StackPanel>
     </StackPanel>
 
     <!-- Options -->

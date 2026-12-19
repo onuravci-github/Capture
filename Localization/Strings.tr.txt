@@ -272,3 +272,6 @@ update.startFailed=Capture kurulum programı başlatılamadı. Yeni sürümü ya
 # ---------- HDR ----------
 main.recordHdr=HDR kaydet (HDR10)
 main.recordHdrTip=HDR ekranda: SDR'ye dönüştürmek yerine HDR10 (BT.2020 PQ) ile HEVC 10 bit kaydeder. Yalnız destekleyen oynatıcılarda ve ekranlarda HDR olarak görünür.
+
+# ---------- kare denetimi ----------
+review.frameNote=Bu kayıtta ekran saniyede yaklaşık {0} farklı kare gösterdi ({1} kaydedildi). Kare üretimi kullanan oyunlar (örneğin DLSS Frame Generation) ek karelerini Windows'un ekran yakalamasının genelde göremediği bir yolla üretir; bu yüzden yalnız oyunun çizdiği kareler kaydedilir.

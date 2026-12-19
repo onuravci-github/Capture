@@ -48,6 +48,10 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
   recordings and screenshots. On older versions recording works, but these small windows can appear in the video.
 - .NET 10 Desktop Runtime (the installer downloads it from Microsoft if it is missing).
 - A graphics card with NVENC, AMF or Quick Sync is recommended; without one, x264 on the processor is used.
+- **Frame generation (DLSS Frame Generation, FSR, AFMF):** the generated in-between frames are usually made in a way
+  Windows' screen capture can't see, so a game rendering 30 fps and shown at 60 records as about 30-40 different frames
+  per second. Capture measures this after each recording and says so in the review window. It does not hook into games
+  (that would risk anti-cheat problems).
 - Memory, measured on Windows 10 (2560×1440 screen, 60 fps, NVENC, microphone + system audio):
 
 | State | Capture | ffmpeg (recording only) |
@@ -60,7 +64,7 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 
 ## Installation
 
-1. Download `Capture-0.0.2-Setup.exe` from the [Releases](../../releases) page and run it.
+1. Download `Capture-0.0.3-Setup.exe` from the [Releases](../../releases) page and run it.
 2. The installer is not signed, so Windows SmartScreen may say *"Windows protected your PC"*.
    Click **More info → Run anyway**.
 3. The Creaps Installer installs Capture for your user only (no administrator rights) into
@@ -98,7 +102,7 @@ Requirements: .NET 10 SDK; for the installer, `creaps-pack.exe` from the Creaps 
 set `CREAPS_PACK` to its path).
 
 - `Build.cmd`: builds into `App\Capture.exe` (works even while Capture is running). Log: `build.log`.
-- `Package.cmd`: publishes a release build and creates `Dist\Capture-0.0.2-Setup.exe` and its `.sha256`. Put ffmpeg (`ffmpeg.exe`,
+- `Package.cmd`: publishes a release build and creates `Dist\Capture-0.0.3-Setup.exe` and its `.sha256`. Put ffmpeg (`ffmpeg.exe`,
   `ffprobe.exe` and their DLLs) into `deps\ffmpeg\` first; if that folder is empty it is taken from `%LOCALAPPDATA%\Creaps\ffmpeg`.
 
 Or by hand: `dotnet build Capture.csproj -c Release`.
@@ -168,6 +172,9 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
   pencereler videoda görünebilir.
 - .NET 10 Desktop Runtime (eksikse kurulum Microsoft'tan indirir).
 - NVENC, AMF ya da Quick Sync destekli bir ekran kartı önerilir; yoksa işlemcide x264 kullanılır.
+- **Kare üretimi (DLSS Frame Generation, FSR, AFMF):** üretilen ara kareler genelde Windows'un ekran yakalamasının göremediği
+  bir yolla yapılır; 30 kare çizip 60 gösteren bir oyun saniyede yaklaşık 30-40 farklı kareyle kaydedilir. Capture bunu her
+  kayıttan sonra ölçer ve düzenleme penceresinde söyler. Oyunlara kanca atmaz (hile önleme sorunlarına yol açabilir).
 - Bellek, Windows 10'da ölçüldü (2560×1440 ekran, 60 fps, NVENC, mikrofon + sistem sesi):
 
 | Durum | Capture | ffmpeg (yalnız kayıtta) |
@@ -180,7 +187,7 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 
 ## Kurulum
 
-1. [Releases](../../releases) sayfasından `Capture-0.0.2-Setup.exe` dosyasını indirip çalıştır.
+1. [Releases](../../releases) sayfasından `Capture-0.0.3-Setup.exe` dosyasını indirip çalıştır.
 2. Kurulum dosyası imzasız olduğu için Windows SmartScreen *"Windows bilgisayarınızı korudu"* diyebilir.
    **Ek bilgi → Yine de çalıştır**'a tıkla.
 3. Creaps Kurulum, Capture'ı yalnız senin kullanıcın için (yönetici izni istemeden) `%LOCALAPPDATA%\Programs\Creaps\Capture`
@@ -218,7 +225,7 @@ Gerekenler: .NET 10 SDK; kurulum dosyası için Creaps Installer deposundaki `cr
 yolu `CREAPS_PACK` ortam değişkeninde).
 
 - `Build.cmd`: `App\Capture.exe` olarak derler (Capture açıkken bile). Günlük: `build.log`.
-- `Package.cmd`: yayın derlemesi yapar ve `Dist\Capture-0.0.2-Setup.exe` ile `.sha256` dosyasını üretir. Önce ffmpeg'i (`ffmpeg.exe`, `ffprobe.exe` ve
+- `Package.cmd`: yayın derlemesi yapar ve `Dist\Capture-0.0.3-Setup.exe` ile `.sha256` dosyasını üretir. Önce ffmpeg'i (`ffmpeg.exe`, `ffprobe.exe` ve
   DLL'leri) `deps\ffmpeg\` klasörüne koy; klasör boşsa `%LOCALAPPDATA%\Creaps\ffmpeg` klasöründen alınır.
 
 Elle: `dotnet build Capture.csproj -c Release`.

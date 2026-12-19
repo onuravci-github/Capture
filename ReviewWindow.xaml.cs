@@ -49,7 +49,7 @@ public partial class ReviewWindow : Window
 
         timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
         timer.Tick += (_, _) => OnTimer();
-        Loaded += (_, _) => { Layout(); _ = MakeThumbs(); };
+        Loaded += (_, _) => { Layout(); _ = MakeThumbs(); _ = CheckFrames(); };
         StatusText.Text = Loc.F("review.folder", S.OutputDir);
         SetupCutlineButton();
     }
@@ -99,6 +99,24 @@ public partial class ReviewWindow : Window
             }
         }
         catch (Exception ex) { Log.Write("Thumbnail: " + ex.Message); }
+    }
+
+    // ---------- Distinct frames ----------
+    readonly CancellationTokenSource frameCheck = new();
+
+    /// <summary>In the background: if the screen showed far fewer distinct frames than recorded, say so honestly.</summary>
+    async Task CheckFrames()
+    {
+        if (!take.HasVideo) return;
+        try
+        {
+            var r = await FrameCheck.AnalyzeAsync(take.Video, take.Duration, take.Fps, frameCheck.Token);
+            if (r?.Suspicious != true || !IsLoaded) return;
+            FrameNoteText.Text = Loc.F("review.frameNote", Math.Round(r.DistinctFps), Math.Round(r.RecordedFps));
+            FrameNote.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Write("Frame check: " + ex.Message); }
     }
 
     static BitmapImage LoadImg(string p)
@@ -360,6 +378,7 @@ public partial class ReviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         timer.Stop();
+        frameCheck.Cancel();
         Player.Stop(); Player.Close(); Player.Source = null;
         Strip.Source = Wave.Source = BigWave.Source = null;
         var dir = take.Dir;
