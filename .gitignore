@@ -1,0 +1,59 @@
+# ---- Creaps common ignores (merge into every repo's .gitignore; keep repo-specific lines too) ----
+# build outputs
+bin/
+obj/
+App/
+Dist/
+[Pp]ublish/
+out/
+packages/
+*.nupkg
+*.binlog
+# local-only
+Tests/
+TestResults/
+test-out/
+shots/
+screenshots/
+ui-test/
+ui-shots/
+deps/
+*.log
+mem.txt
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.pdb
+Thumbs.db
+desktop.ini
+# binaries and heavy assets that must never be committed (repo-root and anywhere)
+*.exe
+*.dll
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.param
+models/
+ffmpeg/
+# archives / temp / backups
+*.zip
+*.7z
+*.rar
+*.tmp
+*.bak
+*.old
+*.old.exe
+*.eski*
+*.yedek*
+# user data that tests or runs may drop at the root
+/settings.json
+/*.json.bak
+
+# ---- Capture-specific ----
+# model files (not used by Capture, shared rule)
+*.bin

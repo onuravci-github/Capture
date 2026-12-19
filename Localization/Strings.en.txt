@@ -1,0 +1,270 @@
+# Capture: English strings. Format: key=value, \n = new line, # = comment.
+
+# ---------- common ----------
+common.ok=OK
+lang.name=English
+common.cancel=Cancel
+common.close=Close
+common.delete=Delete
+common.save=Save
+common.openFolder=Open recordings folder
+
+# ---------- files and folders the app creates ----------
+file.outputFolder=Capture Recordings
+file.recording=Recording {0}
+file.screenshot=Screenshot {0}
+file.frameSuffix= - frame {0} s
+
+# ---------- sources ----------
+src.all=All screens
+src.allShort=All screens
+src.screen=Screen
+src.window=Window
+src.region=Region
+src.regionTip=Click to choose the area to record
+src.audio=Audio only
+src.audioShort=Audio only
+src.monitor=Screen {0}
+src.monitorPrimary=Screen {0} (primary)
+src.regionSize=Region {0}×{1}
+
+# ---------- main window ----------
+main.tabRecord=Record
+main.tabSettings=Settings
+main.pinTip=Always on top
+main.minimizeTip=Minimize
+main.hideTip=Hide to tray
+main.source=SOURCE
+main.audio=AUDIO
+main.video=VIDEO
+main.mic=Microphone
+main.sys=System audio
+main.defaultMic=Default microphone
+main.defaultOut=Default output device
+main.fps=Frame rate
+main.cursor=Cursor
+main.start=Start recording
+main.stop=Stop recording
+main.preparing=Preparing…
+main.shotTip=Screenshot: select an area and annotate
+main.refreshWindows=Refresh window list
+main.regionChangeTip=Click to change the area
+main.regionInfo={0} × {1}   ·   at {2}, {3}
+main.regionNone=No area selected yet. You will choose one when you start recording.
+main.windowHint=If you start with the shortcut, the window in front is recorded.
+main.pickWindowFirst=Choose the window to record first.
+main.countdownCancelled=Countdown cancelled.
+main.hotkeys=SHORTCUTS
+main.hkToggle=Start / stop recording
+main.hkAudio=Audio-only recording
+main.hkShow=Show this window
+main.hkShot=Screenshot (select + annotate)
+main.hkInfo=Click a box and press a new key combination. Backspace clears it.
+main.hkPress=Press keys…
+main.hkCapturing=Press the new combination. Backspace clears, Esc cancels.
+main.hkNeedMod=A shortcut needs at least one of Ctrl / Alt / Shift / Win (except F keys).
+main.hkFailed=Could not use (another app may be using it): {0}
+main.general=GENERAL
+main.autoStart=Start in the tray when Windows starts
+main.autoStartFailed=Could not change the startup setting: {0}
+main.indicator=Show the small indicator while recording
+main.countdown=Count down 3-2-1 before recording
+main.topmost=Keep this window on top
+main.language=Language / Dil
+main.encoder=Video encoder
+main.encAuto=Automatic
+main.encCpu=Processor (x264)
+main.folder=RECORDINGS FOLDER
+main.folderPick=Recordings folder
+main.pick=Choose
+main.trayNote=Closing this window keeps Capture running in the tray.
+main.quit=Quit Capture
+
+# ---------- tray ----------
+tray.ready=Capture: ready
+tray.readyKey=Capture: ready\n{0}: start/stop
+tray.recording=Recording…
+tray.recordingTip=Recording · {0}\nClick{1}: stop
+tray.ffmpegProgress=Capture: downloading ffmpeg {0:0}%
+tray.stop=Stop recording  ·  {0}
+tray.abort=Cancel recording
+tray.start=Start recording
+tray.audio=Audio-only recording
+tray.shot=Take and annotate a screenshot
+tray.open=Open Capture
+tray.settings=Settings and shortcuts
+tray.quit=Quit
+
+# ---------- recording indicator ----------
+pill.title=Capture: recording
+pill.mic=Microphone
+pill.sys=System audio
+pill.micOn=Microphone on
+pill.micOff=Microphone off
+pill.sysOn=System audio on
+pill.sysOff=System audio off
+pill.stop=Stop and edit
+pill.cancel=Cancel (delete)
+pill.cancelTitle=Cancel recording
+pill.cancelText=Delete this recording?
+
+# ---------- countdown ----------
+countdown.cancel=Esc: cancel
+countdown.rec=REC
+
+# ---------- region selector ----------
+region.hint=Drag to draw the area to record  ·  move it or resize from the corners  ·  Enter or double-click: confirm  ·  Esc: cancel
+region.hintShot=Drag to draw the screenshot area  ·  move it or resize from the corners  ·  Enter or double-click: take  ·  Esc: cancel
+region.use=Use this area
+region.takeEdit=Take and edit
+region.full=Full screen
+region.fullTip=Select the screen the mouse is on
+
+# ---------- review window ----------
+review.windowTitle=Capture: edit recording
+review.title=Recording ready
+review.audio=Audio
+review.silent=no sound
+review.folder=Recordings folder: {0}
+review.previewFailed=The preview cannot be played, but you can still trim and save.
+review.playTip=Play / pause (Space)
+review.setIn=Start  [I]
+review.setInTip=Set the start to the playback position
+review.setOut=End  [O]
+review.setOutTip=Set the end to the playback position
+review.reset=Reset
+review.resetTip=Remove the trim
+review.selection=Selection: {0}
+review.fileName=File name
+review.format=Format
+review.quality=Quality
+review.qCopy=Fast · no quality loss
+review.qCopyTip=Only trims, does not re-encode: takes seconds. The start snaps to the keyframe up to 1 s earlier.
+review.qHigh=High
+review.qHighTip=Re-encodes (on the graphics card if possible). 1440p60 ≈ 35 Mbps
+review.qMedium=Medium
+review.qLow=Small file
+review.resolution=Resolution
+review.resOrig=Original
+review.discardTip=Delete the recording
+review.openCutline=Open in Cutline
+review.openCutlineTip=Save and open in the Cutline video editor
+review.cutlineMissing=Cutline is not installed. Install the Cutline video editor to use this button.
+review.cutlineFailed=Could not open Cutline
+review.savingFast=Saving fast (no re-encoding)
+review.encodingGpu=Encoding (graphics card)
+review.encodingCpu=Encoding (processor)
+review.percent={0:0}%
+review.eta=~{0:0} s left
+review.saved=Saved: {0}  ·  {1:0.0} MB  ·  {2:0} Mbps  ·  {3:0.0} s. Click to show in folder
+review.cancelled=Cancelled.
+review.saveFailed=Could not save
+review.discardTitle=Delete recording
+review.discardText=This recording will be deleted without saving. Are you sure?
+review.busyTitle=Saving
+review.busyText=Export is in progress. Cancel it and close?
+review.wait=Wait
+review.unsavedTitle=Not saved
+review.unsavedText=You have not saved this recording. It will be deleted if you close.
+review.deleteClose=Delete and close
+
+# ---------- formats ----------
+fmt.animation=animation
+fmt.thisFrame=this frame
+fmt.lossless=lossless
+
+# ---------- screenshot editor ----------
+annot.windowTitle=Capture: screenshot
+annot.hint=Drag to select an area, then draw on it  ·  drag the edge to move, the top circle to rotate  ·  Ctrl+C: copy  ·  Ctrl+S: save  ·  Esc: close
+annot.sizeTip=Thickness / text size (+ / −)
+annot.fillTip=Fill: shapes get a translucent fill, text gets a background (F)
+annot.copyTip=Copy and close (Ctrl+C / Enter)
+annot.saveTip=Save and close (Ctrl+S); also copies to the clipboard
+annot.saveAsTip=Save as… (Ctrl+Shift+S)
+annot.undoTip=Undo (Ctrl+Z)
+annot.redoTip=Redo (Ctrl+Y)
+annot.deleteTip=Delete the selected drawing (Del) / clear all
+annot.closeTip=Close (Esc)
+annot.toolArea=Move / reselect the area (C)
+annot.toolSelect=Select and move a drawing (V); Del deletes
+annot.toolArrow=Arrow (A); Shift: 45°
+annot.toolLine=Line (L); Shift: 45°
+annot.toolRect=Rectangle (R); Shift: square
+annot.toolEllipse=Ellipse (E); Shift: circle
+annot.toolPen=Pen (P)
+annot.toolMarker=Highlighter (M)
+annot.toolText=Text (T); Enter: finish, Shift+Enter: new line
+annot.toolStep=Number (N): 1, 2, 3…
+annot.toolPixel=Pixelate / hide (B)
+annot.color=Color ({0})
+annot.copyFailed=Could not copy to the clipboard
+annot.alsoCopied=Also copied to the clipboard.
+annot.saveAs=Save as
+annot.filter=PNG image|*.png|JPEG image|*.jpg
+annot.demoText=Click here
+
+# ---------- ffmpeg ----------
+ffmpeg.title=Getting ffmpeg ready
+ffmpeg.why=Capture needs ffmpeg to record and save videos. It was not found on this computer, so it is being downloaded once (about 90 MB). Cutline and Alchemy use the same copy.
+ffmpeg.waiting=Starting…
+ffmpeg.downloading=Downloading… {0:0} / {1:0} MB
+ffmpeg.extracting=Extracting…
+ffmpeg.ready=Ready.
+ffmpeg.failTitle=ffmpeg could not be downloaded
+ffmpeg.failText={0}\n\nCheck your internet connection and try recording again. You can also put ffmpeg.exe and ffprobe.exe into this folder:\n{1}
+ffmpeg.failShort=ffmpeg is missing: {0}
+ffmpeg.errNetwork=The download failed. The computer may be offline or the server may be unreachable.
+ffmpeg.errArchive=The downloaded file is not a working ffmpeg.
+
+# ---------- errors and warnings ----------
+err.noFfmpeg=ffmpeg was not found. Capture needs it to record. Reinstall Capture or let it download ffmpeg.
+err.noWindow=No window to record was found. Bring the window to the front and press the shortcut, or choose it from the list.
+err.windowGone=The selected window no longer exists.
+err.videoFailed=Could not capture the screen.
+err.noSource=Nothing to record: video is off and no audio source could be opened.
+err.videoEmpty=The video recording is empty.
+err.previewFailed=Could not prepare the preview:
+err.noAudioData=The recording has no sound (the audio device sent no data).
+err.noVideo=This recording has no video.
+err.noVideoPickAudio=This recording has no video; choose an audio format.
+err.noAudioPickVideo=This recording has no sound; choose a video format.
+err.exportFailed=Export failed:
+err.shotFailed=Could not take the screenshot
+err.startFailed=Could not start recording
+err.stopFailed=Could not finish the recording
+warn.micFailed=Could not open the microphone: {0}
+warn.sysFailed=Could not open system audio: {0}
+status.preparing=Preparing the recording…
+
+# ---------- notifications ----------
+toast.windowTitle=Capture notification
+toast.shotSaved=Screenshot saved
+toast.shotCopied=Screenshot copied
+toast.recSaved=Recording saved
+toast.audioSaved=Audio saved
+toast.copied=Copied to the clipboard
+toast.size={0:0.0} MB
+toast.open=Open
+toast.copy=Copy
+toast.save=Save
+toast.showFolder=Show in folder
+toast.cutline=Open in Cutline
+toast.warnTitle=Capture
+main.notifications=Show a notification after screenshots and recordings
+
+# ---------- updates ----------
+main.updates=UPDATES
+main.version=Capture {0}
+main.checkUpdates=Check for updates
+main.autoUpdate=Check for updates automatically
+update.checking=Checking…
+update.upToDate=You're up to date.
+update.failed=Couldn't check for updates. Try again later.
+update.ready={0} {1} is ready
+update.whatsNew=What's new
+update.noNotes=Improvements and fixes.
+update.update=Update
+update.later=Later
+update.skip=Skip this version
+update.startFailedTitle=Could not start the update
+update.startFailed=The Capture installer could not be started. Download the new version from the releases page.

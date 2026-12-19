@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Capture</AssemblyName>
+    <RootNamespace>Capture</RootNamespace>
+    <Product>Capture</Product>
+    <AssemblyTitle>Capture</AssemblyTitle>
+    <Version>0.0.1</Version>
+    <Company>Creaps</Company>
+    <Authors>Onur AVCI</Authors>
+    <Copyright>© 2026 Onur AVCI</Copyright>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Low memory in the background: workstation GC, concurrent GC off -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <NoWarn>CA1416</NoWarn>
+  </PropertyGroup>
+
+  <!-- Local tests: compiled only if the Tests\ folder exists and NoTests=true is not given (not part of the repo). -->
+  <PropertyGroup Condition="Exists('Tests') And '$(NoTests)' != 'true'">
+    <DefineConstants>$(DefineConstants);LOCAL_TESTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="!(Exists('Tests') And '$(NoTests)' != 'true')">
+    <Compile Remove="Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="App\**;Dist\**;deps\**;Installer\**;docs\**" />
+    <None Remove="App\**;Dist\**;deps\**;Tests\**" />
+    <Page Remove="App\**;Dist\**;deps\**;Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="Assets\Capture-512.png" />
+    <EmbeddedResource Include="Localization\Strings.en.txt" LogicalName="Strings.en.txt" WithCulture="false" />
+    <EmbeddedResource Include="Localization\Strings.tr.txt" LogicalName="Strings.tr.txt" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

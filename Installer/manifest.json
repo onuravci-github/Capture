@@ -1,0 +1,18 @@
+{
+  "id": "Creaps.Capture",
+  "name": "Capture",
+  "version": "0.0.1",
+  "exe": "Capture.exe",
+  "description": {
+    "en": "Screen recorder and screenshot tool that waits in the tray.",
+    "tr": "Tepside bekleyen ekran kaydedici ve ekran görüntüsü aracı."
+  },
+  "icon": "../app.ico",
+  "runtime": "net10-desktop",
+  "source": "../Dist/publish",
+  "include": [ { "source": "../deps/ffmpeg", "target": "ffmpeg" } ],
+  "quitArgs": "--quit",
+  "runValues": [ "Creaps.Capture" ],
+  "updateRepo": "onuravci-github/Capture",
+  "dataFolders": [ "%APPDATA%\\Creaps\\Capture", "%LOCALAPPDATA%\\Creaps\\Capture" ]
+}

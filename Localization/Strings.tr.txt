@@ -1,0 +1,270 @@
+# Capture: Türkçe metinler. Biçim: anahtar=değer, \n = yeni satır, # = yorum.
+
+# ---------- ortak ----------
+common.ok=Tamam
+lang.name=Türkçe
+common.cancel=Vazgeç
+common.close=Kapat
+common.delete=Sil
+common.save=Kaydet
+common.openFolder=Kayıt klasörünü aç
+
+# ---------- uygulamanın oluşturduğu dosya ve klasörler ----------
+file.outputFolder=Capture Kayıtları
+file.recording=Kayıt {0}
+file.screenshot=Ekran görüntüsü {0}
+file.frameSuffix= - kare {0} sn
+
+# ---------- kaynaklar ----------
+src.all=Tüm ekranlar
+src.allShort=Tüm ekranlar
+src.screen=Tek ekran
+src.window=Pencere
+src.region=Alan seç
+src.regionTip=Tıkla: kaydedilecek alanı seç
+src.audio=Yalnız ses
+src.audioShort=Yalnız ses
+src.monitor=Ekran {0}
+src.monitorPrimary=Ekran {0} (birincil)
+src.regionSize=Alan {0}×{1}
+
+# ---------- ana pencere ----------
+main.tabRecord=Kayıt
+main.tabSettings=Ayarlar
+main.pinTip=Her zaman üstte
+main.minimizeTip=Simge durumuna küçült
+main.hideTip=Tepsiye gizle
+main.source=KAYNAK
+main.audio=SES
+main.video=GÖRÜNTÜ
+main.mic=Mikrofon
+main.sys=Sistem sesi
+main.defaultMic=Varsayılan mikrofon
+main.defaultOut=Varsayılan çıkış aygıtı
+main.fps=Kare hızı
+main.cursor=İmleç
+main.start=Kaydı başlat
+main.stop=Kaydı durdur
+main.preparing=Hazırlanıyor…
+main.shotTip=Ekran görüntüsü: alan seç ve düzenle
+main.refreshWindows=Pencereleri yenile
+main.regionChangeTip=Alanı değiştirmek için tıkla
+main.regionInfo={0} × {1}   ·   konum {2}, {3}
+main.regionNone=Henüz alan seçilmedi. Kayda basınca seçtirilecek.
+main.windowHint=Kısayolla başlatırsan o an öndeki pencere kaydedilir.
+main.pickWindowFirst=Önce kaydedilecek pencereyi seç.
+main.countdownCancelled=Geri sayım iptal edildi.
+main.hotkeys=KISAYOLLAR
+main.hkToggle=Kaydı başlat / durdur
+main.hkAudio=Yalnız ses kaydı
+main.hkShow=Bu pencereyi göster
+main.hkShot=Ekran görüntüsü (alan seç + düzenle)
+main.hkInfo=Kutuya tıklayıp yeni tuş birleşimine bas. Silmek için Backspace.
+main.hkPress=Tuşlara bas…
+main.hkCapturing=Yeni birleşime bas. Silmek için Backspace, vazgeçmek için Esc.
+main.hkNeedMod=Kısayolda en az bir Ctrl / Alt / Shift / Win tuşu olmalı (F tuşları hariç).
+main.hkFailed=Kullanılamadı (başka uygulama kullanıyor olabilir): {0}
+main.general=GENEL
+main.autoStart=Windows açılışında tepside başlat
+main.autoStartFailed=Başlangıç ayarı yazılamadı: {0}
+main.indicator=Kayıt sırasında küçük göstergeyi göster
+main.countdown=Kayıttan önce 3-2-1 geri say
+main.topmost=Bu pencere her zaman üstte
+main.language=Language / Dil
+main.encoder=Video kodlayıcı
+main.encAuto=Otomatik
+main.encCpu=İşlemci (x264)
+main.folder=KAYIT KLASÖRÜ
+main.folderPick=Kayıt klasörü
+main.pick=Seç
+main.trayNote=Pencereyi kapatınca tepside çalışmaya devam eder.
+main.quit=Uygulamadan çık
+
+# ---------- tepsi ----------
+tray.ready=Capture: hazır
+tray.readyKey=Capture: hazır\n{0}: başlat/durdur
+tray.recording=Kaydediliyor…
+tray.recordingTip=Kaydediliyor · {0}\nTıkla{1}: durdur
+tray.ffmpegProgress=Capture: ffmpeg indiriliyor %{0:0}
+tray.stop=Kaydı durdur  ·  {0}
+tray.abort=Kaydı iptal et
+tray.start=Kaydı başlat
+tray.audio=Yalnız ses kaydı
+tray.shot=Ekran görüntüsü al ve düzenle
+tray.open=Capture'ı aç
+tray.settings=Ayarlar ve tuş atamaları
+tray.quit=Çıkış
+
+# ---------- kayıt göstergesi ----------
+pill.title=Capture: kaydediliyor
+pill.mic=Mikrofon
+pill.sys=Sistem sesi
+pill.micOn=Mikrofon açık
+pill.micOff=Mikrofon kapalı
+pill.sysOn=Sistem sesi açık
+pill.sysOff=Sistem sesi kapalı
+pill.stop=Durdur ve düzenle
+pill.cancel=İptal et (sil)
+pill.cancelTitle=Kaydı iptal et
+pill.cancelText=Bu kayıt silinsin mi?
+
+# ---------- geri sayım ----------
+countdown.cancel=Esc: iptal
+countdown.rec=KAYIT
+
+# ---------- alan seçici ----------
+region.hint=Kaydedilecek alanı sürükleyerek çiz  ·  taşı / köşelerden boyutlandır  ·  Enter ya da çift tık: onayla  ·  Esc: iptal
+region.hintShot=Ekran görüntüsü için alanı sürükleyerek çiz  ·  taşı / köşelerden boyutlandır  ·  Enter ya da çift tık: al  ·  Esc: iptal
+region.use=Bu alanı kullan
+region.takeEdit=Al ve düzenle
+region.full=Tam ekran
+region.fullTip=Fare hangi ekrandaysa onu seç
+
+# ---------- kayıt düzenleme penceresi ----------
+review.windowTitle=Capture: kaydı düzenle
+review.title=Kayıt hazır
+review.audio=Ses
+review.silent=sessiz
+review.folder=Kayıt klasörü: {0}
+review.previewFailed=Önizleme oynatılamıyor, ama kırpıp kaydedebilirsin.
+review.playTip=Oynat / duraklat (Boşluk)
+review.setIn=Başlangıç  [I]
+review.setInTip=Başlangıcı oynatma konumuna al
+review.setOut=Bitiş  [O]
+review.setOutTip=Bitişi oynatma konumuna al
+review.reset=Sıfırla
+review.resetTip=Kırpmayı kaldır
+review.selection=Seçim: {0}
+review.fileName=Dosya adı
+review.format=Biçim
+review.quality=Kalite
+review.qCopy=Hızlı · kalite kaybı yok
+review.qCopyTip=Yalnız kırpar, yeniden kodlamaz: saniyeler sürer. Başlangıç en fazla 1 sn önceki anahtar kareye yaslanır.
+review.qHigh=Yüksek
+review.qHighTip=Yeniden kodlar (mümkünse ekran kartıyla). 1440p60 ≈ 35 Mbps
+review.qMedium=Orta
+review.qLow=Küçük dosya
+review.resolution=Çözünürlük
+review.resOrig=Orijinal
+review.discardTip=Kaydı sil
+review.openCutline=Cutline'da aç
+review.openCutlineTip=Kaydet ve Cutline video düzenleyicisinde aç
+review.cutlineMissing=Cutline kurulu değil. Bu düğme için Cutline video düzenleyicisini kur.
+review.cutlineFailed=Cutline açılamadı
+review.savingFast=Hızlı kaydediliyor (yeniden kodlama yok)
+review.encodingGpu=Kodlanıyor (ekran kartı)
+review.encodingCpu=Kodlanıyor (işlemci)
+review.percent=%{0:0}
+review.eta=~{0:0} sn kaldı
+review.saved=Kaydedildi: {0}  ·  {1:0.0} MB  ·  {2:0} Mbps  ·  {3:0.0} sn. Klasörde göstermek için tıkla
+review.cancelled=İptal edildi.
+review.saveFailed=Kaydedilemedi
+review.discardTitle=Kaydı sil
+review.discardText=Bu kayıt kaydedilmeden silinecek. Emin misin?
+review.busyTitle=Kaydediliyor
+review.busyText=Dışa aktarma sürüyor. İptal edip kapatılsın mı?
+review.wait=Bekle
+review.unsavedTitle=Kaydedilmedi
+review.unsavedText=Bu kaydı hiç kaydetmedin. Kapatırsan silinecek.
+review.deleteClose=Sil ve kapat
+
+# ---------- biçimler ----------
+fmt.animation=animasyon
+fmt.thisFrame=bu kare
+fmt.lossless=kayıpsız
+
+# ---------- ekran görüntüsü düzenleyicisi ----------
+annot.windowTitle=Capture: ekran görüntüsü
+annot.hint=Alanı sürükleyerek seç, sonra doğrudan çiz  ·  kenarından tutup taşı, üstteki daireyle döndür  ·  Ctrl+C: kopyala  ·  Ctrl+S: kaydet  ·  Esc: kapat
+annot.sizeTip=Kalınlık / yazı boyutu (+ / −)
+annot.fillTip=Doldur: şekiller yarı saydam dolar, yazıya zemin gelir (F)
+annot.copyTip=Kopyala ve kapat (Ctrl+C / Enter)
+annot.saveTip=Kaydet ve kapat (Ctrl+S); panoya da kopyalar
+annot.saveAsTip=Farklı kaydet… (Ctrl+Shift+S)
+annot.undoTip=Geri al (Ctrl+Z)
+annot.redoTip=Yinele (Ctrl+Y)
+annot.deleteTip=Seçili çizimi sil (Del) / hepsini temizle
+annot.closeTip=Kapat (Esc)
+annot.toolArea=Alanı taşı / yeniden seç (C)
+annot.toolSelect=Çizimi seç ve taşı (V); Del ile sil
+annot.toolArrow=Ok (A); Shift: 45°
+annot.toolLine=Çizgi (L); Shift: 45°
+annot.toolRect=Dikdörtgen (R); Shift: kare
+annot.toolEllipse=Elips (E); Shift: daire
+annot.toolPen=Kalem (P)
+annot.toolMarker=Vurgulayıcı (M)
+annot.toolText=Yazı (T); Enter: bitir, Shift+Enter: yeni satır
+annot.toolStep=Numara (N): 1, 2, 3…
+annot.toolPixel=Pikselleştir / gizle (B)
+annot.color=Renk ({0})
+annot.copyFailed=Panoya kopyalanamadı
+annot.alsoCopied=Panoya da kopyalandı.
+annot.saveAs=Farklı kaydet
+annot.filter=PNG görüntüsü|*.png|JPEG görüntüsü|*.jpg
+annot.demoText=Buraya tıkla
+
+# ---------- ffmpeg ----------
+ffmpeg.title=ffmpeg hazırlanıyor
+ffmpeg.why=Capture video kaydetmek için ffmpeg'e ihtiyaç duyar. Bu bilgisayarda bulunamadı, bu yüzden bir kez indiriliyor (yaklaşık 90 MB). Cutline ve Alchemy de aynı kopyayı kullanır.
+ffmpeg.waiting=Başlıyor…
+ffmpeg.downloading=İndiriliyor… {0:0} / {1:0} MB
+ffmpeg.extracting=Açılıyor…
+ffmpeg.ready=Hazır.
+ffmpeg.failTitle=ffmpeg indirilemedi
+ffmpeg.failText={0}\n\nİnternet bağlantını kontrol edip kaydı yeniden dene. ffmpeg.exe ve ffprobe.exe dosyalarını şu klasöre kendin de koyabilirsin:\n{1}
+ffmpeg.failShort=ffmpeg eksik: {0}
+ffmpeg.errNetwork=İndirme başarısız oldu. Bilgisayar çevrimdışı olabilir ya da sunucuya ulaşılamıyor olabilir.
+ffmpeg.errArchive=İndirilen dosya çalışan bir ffmpeg değil.
+
+# ---------- hatalar ve uyarılar ----------
+err.noFfmpeg=ffmpeg bulunamadı. Capture kayıt için ona ihtiyaç duyar. Capture'ı yeniden kur ya da ffmpeg'in indirilmesine izin ver.
+err.noWindow=Kaydedilecek pencere bulunamadı. Pencereyi öne getirip kısayola bas ya da listeden seç.
+err.windowGone=Seçilen pencere artık yok.
+err.videoFailed=Görüntü yakalanamadı.
+err.noSource=Kaydedilecek kaynak yok: video kapalı ve hiçbir ses kaynağı açılamadı.
+err.videoEmpty=Video kaydı boş kaldı.
+err.previewFailed=Önizleme hazırlanamadı:
+err.noAudioData=Kayıtta ses yok (ses aygıtı veri vermedi).
+err.noVideo=Bu kayıtta görüntü yok.
+err.noVideoPickAudio=Bu kayıtta görüntü yok; bir ses biçimi seç.
+err.noAudioPickVideo=Bu kayıtta ses yok; bir video biçimi seç.
+err.exportFailed=Dışa aktarma başarısız:
+err.shotFailed=Ekran görüntüsü alınamadı
+err.startFailed=Kayıt başlatılamadı
+err.stopFailed=Kayıt tamamlanamadı
+warn.micFailed=Mikrofon açılamadı: {0}
+warn.sysFailed=Sistem sesi açılamadı: {0}
+status.preparing=Kayıt hazırlanıyor…
+
+# ---------- bildirimler ----------
+toast.windowTitle=Capture bildirimi
+toast.shotSaved=Ekran görüntüsü kaydedildi
+toast.shotCopied=Ekran görüntüsü kopyalandı
+toast.recSaved=Kayıt kaydedildi
+toast.audioSaved=Ses kaydedildi
+toast.copied=Panoya kopyalandı
+toast.size={0:0.0} MB
+toast.open=Aç
+toast.copy=Kopyala
+toast.save=Kaydet
+toast.showFolder=Klasörde göster
+toast.cutline=Cutline'da aç
+toast.warnTitle=Capture
+main.notifications=Ekran görüntüsü ve kayıttan sonra bildirim göster
+
+# ---------- güncellemeler ----------
+main.updates=GÜNCELLEMELER
+main.version=Capture {0}
+main.checkUpdates=Güncellemeleri denetle
+main.autoUpdate=Güncellemeleri kendiliğinden denetle
+update.checking=Denetleniyor…
+update.upToDate=Güncelsin.
+update.failed=Güncellemeler denetlenemedi. Daha sonra yeniden dene.
+update.ready={0} {1} hazır
+update.whatsNew=Yenilikler
+update.noNotes=İyileştirmeler ve düzeltmeler.
+update.update=Güncelle
+update.later=Sonra
+update.skip=Bu sürümü atla
+update.startFailedTitle=Güncelleme başlatılamadı
+update.startFailed=Capture kurulum programı başlatılamadı. Yeni sürümü yayın sayfasından indir.
