@@ -23,7 +23,7 @@ if not exist "%PACK%" (echo creaps-pack.exe not found. Run CreapsInstaller\Packa
 "%PACK%" Installer\manifest.json --out Dist >> package.log 2>&1 || goto failed
 
 echo.
-echo DONE: Dist\Capture-0.0.1-Setup.exe
+echo DONE: Dist\Capture-*-Setup.exe
 goto end
 :failed
 echo.

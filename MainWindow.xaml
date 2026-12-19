@@ -213,6 +213,7 @@
                 <ComboBoxItem Tag="x264" Content="{l:T main.encCpu}"/>
               </ComboBox>
             </Grid>
+            <CheckBox x:Name="HdrOn" Content="{l:T main.recordHdr}" ToolTip="{l:T main.recordHdrTip}" Margin="0,12,0,0" Visibility="Collapsed" Checked="Hdr_Changed" Unchecked="Hdr_Changed"/>
           </StackPanel>
         </Border>
 

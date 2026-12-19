@@ -27,6 +27,8 @@ public class Settings
     public bool CountdownOn { get; set; } = true;   // 3-2-1 before recording
     public bool Notifications { get; set; } = true; // own notification after screenshots and recordings
     public bool CheckForUpdatesAutomatically { get; set; } = true;
+    /// <summary>On an HDR display: record HDR10 (HEVC 10-bit) instead of tone-mapped SDR.</summary>
+    public bool RecordHdr { get; set; } = false;
     public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
     public string SkippedVersion { get; set; } = "";
     public bool AlwaysOnTop { get; set; } = false;  // main window always on top

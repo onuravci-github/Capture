@@ -81,6 +81,9 @@ public partial class MainWindow : Window
         UpdatesSection.Visibility = Updater.ShowSection ? Visibility.Visible : Visibility.Collapsed;
         VersionText.Text = Loc.F("main.version", Updater.Version);
         AutoUpdateOn.IsChecked = S.CheckForUpdatesAutomatically;
+        // "Record HDR" only makes sense on an HDR display
+        HdrOn.IsChecked = S.RecordHdr;
+        HdrOn.Visibility = HdrDisplay.AnyHdr() ? Visibility.Visible : Visibility.Collapsed;
         TopmostOn.IsChecked = PinBtn.IsChecked = S.AlwaysOnTop;
         Topmost = S.AlwaysOnTop;
         foreach (ComboBoxItem it in EncCombo.Items) if ((string)it.Tag == S.Encoder) EncCombo.SelectedItem = it;
@@ -147,6 +150,8 @@ public partial class MainWindow : Window
 
     void Pin_Click(object s, RoutedEventArgs e) => ApplyTopmost(PinBtn.IsChecked == true);
     void Topmost_Changed(object s, RoutedEventArgs e) { if (!loading) ApplyTopmost(TopmostOn.IsChecked == true); }
+    void Hdr_Changed(object s, RoutedEventArgs e) { if (!loading) { S.RecordHdr = HdrOn.IsChecked == true; S.Save(); } }
+
     void AutoUpdate_Changed(object s, RoutedEventArgs e) { if (!loading) { S.CheckForUpdatesAutomatically = AutoUpdateOn.IsChecked == true; S.Save(); } }
 
     async void CheckUpdates_Click(object s, RoutedEventArgs e)

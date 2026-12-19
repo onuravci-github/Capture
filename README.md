@@ -21,6 +21,10 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 - **Open in Cutline:** sends the recording straight to the Cutline video editor (if Cutline is installed).
 - **Screenshots:** freezes the screen, lets you select (and rotate) an area and draw on it: arrow, line, rectangle, ellipse,
   pen, highlighter, text, numbered steps and pixelate. Copy to the clipboard or save as PNG/JPEG.
+- **HDR displays:** with Windows HDR on, recordings and screenshots look the way the screen does: the HDR desktop is
+  captured in floating point and converted on the graphics card, mapping Windows' *SDR content brightness* to white and
+  rolling bright highlights off softly. Optional *Record HDR (HDR10)* (Settings, shown only on an HDR display) records
+  HEVC 10-bit with HDR10 (BT.2020 PQ) instead.
 - **Stays out of the picture:** the recording indicator, countdown and area frame are excluded from the recording.
 - **Its own notifications:** after a screenshot or a saved recording, a small polaroid-style card shows a thumbnail of the
   shot with *Open*, *Copy*, *Show in folder* and *Open in Cutline*. It never takes focus, stays quiet while a fullscreen app or
@@ -56,7 +60,7 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 
 ## Installation
 
-1. Download `Capture-0.0.1-Setup.exe` from the [Releases](../../releases) page and run it.
+1. Download `Capture-0.0.2-Setup.exe` from the [Releases](../../releases) page and run it.
 2. The installer is not signed, so Windows SmartScreen may say *"Windows protected your PC"*.
    Click **More info → Run anyway**.
 3. The Creaps Installer installs Capture for your user only (no administrator rights) into
@@ -94,7 +98,7 @@ Requirements: .NET 10 SDK; for the installer, `creaps-pack.exe` from the Creaps 
 set `CREAPS_PACK` to its path).
 
 - `Build.cmd`: builds into `App\Capture.exe` (works even while Capture is running). Log: `build.log`.
-- `Package.cmd`: publishes a release build and creates `Dist\Capture-0.0.1-Setup.exe` and its `.sha256`. Put ffmpeg (`ffmpeg.exe`,
+- `Package.cmd`: publishes a release build and creates `Dist\Capture-0.0.2-Setup.exe` and its `.sha256`. Put ffmpeg (`ffmpeg.exe`,
   `ffprobe.exe` and their DLLs) into `deps\ffmpeg\` first; if that folder is empty it is taken from `%LOCALAPPDATA%\Creaps\ffmpeg`.
 
 Or by hand: `dotnet build Capture.csproj -c Release`.
@@ -106,7 +110,10 @@ Or by hand: `dotnet build Capture.csproj -c Release`.
   **GNU GPL v3**. Capture runs them as external processes. FFmpeg source code: <https://ffmpeg.org/download.html>.
   Both the bundled and the downloaded build are the win64 *gpl-shared* build from
   [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds).
+- **Exact FFmpeg source of the bundled build:** `ffmpeg version n9.1-55-g7b14643730` = FFmpeg commit [7b14643730](https://github.com/FFmpeg/FFmpeg/tree/7b14643730) on the `release/9.1` branch; build scripts: [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds). The GPL v3 text ships next to it as `ffmpeg\LICENSE.txt`.
 - [NAudio](https://github.com/naudio/NAudio): MIT License.
+- [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (Direct3D 11 / DXGI / D3DCompiler bindings for the HDR capture) and
+  [SharpGen.Runtime](https://github.com/SharpGenTools/SharpGenTools): MIT License.
 
 ---
 
@@ -133,6 +140,10 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 - **Cutline'da aç:** kaydı doğrudan Cutline video düzenleyicisine gönderir (Cutline kuruluysa).
 - **Ekran görüntüsü:** ekranı dondurur, bir alan seçtirip (döndürülebilir) üstüne çizdirir: ok, çizgi, dikdörtgen, elips,
   kalem, vurgulayıcı, yazı, numaralı adımlar ve pikselleştirme. Panoya kopyala ya da PNG/JPEG kaydet.
+- **HDR ekranlar:** Windows HDR açıkken kayıtlar ve ekran görüntüleri ekranda göründüğü gibi olur: HDR masaüstü kayan
+  noktalı olarak yakalanır ve ekran kartında dönüştürülür; Windows'un *SDR içerik parlaklığı* beyaz kabul edilir, çok parlak
+  yerler yumuşakça beyaza geçer. İsteğe bağlı *HDR kaydet (HDR10)* (Ayarlar, yalnız HDR ekranda görünür) bunun yerine HDR10
+  (BT.2020 PQ) ile HEVC 10 bit kaydeder.
 - **Görüntüye girmez:** kayıt göstergesi, geri sayım ve alan çerçevesi kayda girmez.
 - **Kendi bildirimi:** ekran görüntüsünden ya da kaydı kaydettikten sonra polaroid görünümlü küçük bir kart, çekilen görüntünün
   küçük resmini *Aç*, *Kopyala*, *Klasörde göster* ve *Cutline'da aç* düğmeleriyle gösterir. Odağı hiç almaz, tam ekran bir
@@ -169,7 +180,7 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 
 ## Kurulum
 
-1. [Releases](../../releases) sayfasından `Capture-0.0.1-Setup.exe` dosyasını indirip çalıştır.
+1. [Releases](../../releases) sayfasından `Capture-0.0.2-Setup.exe` dosyasını indirip çalıştır.
 2. Kurulum dosyası imzasız olduğu için Windows SmartScreen *"Windows bilgisayarınızı korudu"* diyebilir.
    **Ek bilgi → Yine de çalıştır**'a tıkla.
 3. Creaps Kurulum, Capture'ı yalnız senin kullanıcın için (yönetici izni istemeden) `%LOCALAPPDATA%\Programs\Creaps\Capture`
@@ -207,7 +218,7 @@ Gerekenler: .NET 10 SDK; kurulum dosyası için Creaps Installer deposundaki `cr
 yolu `CREAPS_PACK` ortam değişkeninde).
 
 - `Build.cmd`: `App\Capture.exe` olarak derler (Capture açıkken bile). Günlük: `build.log`.
-- `Package.cmd`: yayın derlemesi yapar ve `Dist\Capture-0.0.1-Setup.exe` ile `.sha256` dosyasını üretir. Önce ffmpeg'i (`ffmpeg.exe`, `ffprobe.exe` ve
+- `Package.cmd`: yayın derlemesi yapar ve `Dist\Capture-0.0.2-Setup.exe` ile `.sha256` dosyasını üretir. Önce ffmpeg'i (`ffmpeg.exe`, `ffprobe.exe` ve
   DLL'leri) `deps\ffmpeg\` klasörüne koy; klasör boşsa `%LOCALAPPDATA%\Creaps\ffmpeg` klasöründen alınır.
 
 Elle: `dotnet build Capture.csproj -c Release`.
@@ -219,3 +230,6 @@ Elle: `dotnet build Capture.csproj -c Release`.
   dağıtılır. Capture onları dış süreç olarak çalıştırır. FFmpeg kaynak kodu: <https://ffmpeg.org/download.html>.
   Gömülü ve indirilen yapı aynıdır: [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) win64 *gpl-shared*.
 - [NAudio](https://github.com/naudio/NAudio): MIT lisansı.
+- [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (HDR yakalama için Direct3D 11 / DXGI / D3DCompiler) ve
+  [SharpGen.Runtime](https://github.com/SharpGenTools/SharpGenTools): MIT lisansı.
+- **Gömülü yapının tam FFmpeg kaynağı:** `ffmpeg version n9.1-55-g7b14643730` = `release/9.1` dalındaki FFmpeg commit'i [7b14643730](https://github.com/FFmpeg/FFmpeg/tree/7b14643730); derleme betikleri: [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds). GPL v3 metni yanında `ffmpeg\LICENSE.txt` olarak gelir.

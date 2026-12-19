@@ -30,6 +30,9 @@ public class Take
     public List<double> Keyframes; // for fast cutting (read on first use)
     public DateTime Started;
     public bool HasVideo => Video != null;
+    /// <summary>HDR10 recording (HEVC 10-bit, BT.2020 PQ); SdrNits is the display's SDR white for tone-mapped exports.</summary>
+    public bool Hdr;
+    public double SdrNits = 203;
     public bool HasAudio => Audio != null;
     public string DefaultName => Loc.F("file.recording", Started.ToString("yyyy-MM-dd HH-mm-ss"));
 }
@@ -140,6 +143,9 @@ public sealed class RecordingSession
     readonly Settings s;
     readonly CaptureTarget target;
     Process ff;
+    HdrRecorder hdr;
+    /// <summary>The video came through the HDR capture (FP16 → GPU conversion).</summary>
+    public bool UsedHdrPath { get; private set; }
     readonly StringBuilder ffErr = new();
     AudioRec mic, sys;
     readonly Stopwatch clock = new();
@@ -172,6 +178,7 @@ public sealed class RecordingSession
         try { await StartCore(); }
         catch
         {
+            hdr?.Dispose(); hdr = null;
             if (ff != null) { try { if (!ff.HasExited) ff.Kill(true); } catch { } ff.Dispose(); ff = null; }
             await StopAudio();
             clock.Stop();
@@ -203,25 +210,13 @@ public sealed class RecordingSession
             }
             Take.Video = Path.Combine(Take.Dir, "video.mkv");
             string lastErr = "";
-            foreach (var args in VideoCandidates())
-            {
-                try { File.Delete(Take.Video); } catch { }
-                lock (ffErr) ffErr.Clear();
-                Log.Write("recording ffmpeg " + args);
-                ff = Ff.StartProcess(Ff.Ffmpeg, args, stdin: true);
-                ff.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (ffErr) { ffErr.AppendLine(e.Data); if (ffErr.Length > 8000) ffErr.Remove(0, 4000); } };
-                ff.OutputDataReceived += (_, _) => { };
-                ff.BeginErrorReadLine(); ff.BeginOutputReadLine();
-                try { ff.PriorityClass = ProcessPriorityClass.High; } catch { }
-                clock.Restart();
-                // If it fails at start it exits at once; if it lives 1.5 s it is fine.
-                await Task.WhenAny(ff.WaitForExitAsync(), Task.Delay(1500));
-                bool exited = ff.HasExited;
-                if (!exited) break;
-                lock (ffErr) lastErr = ffErr.ToString().Trim();
-                Log.Write("ffmpeg candidate failed: " + lastErr);
-                ff.Dispose(); ff = null;
-            }
+            // HDR monitor: our own FP16 capture + GPU conversion (Windows would clip the HDR desktop at 80 nits)
+            if (!await TryStartHdr())
+                foreach (var args in VideoCandidates())
+                {
+                    if (await TryStartFf(args, null)) break;
+                    lock (ffErr) lastErr = ffErr.ToString().Trim();
+                }
             if (ff == null) throw new Exception(Loc.T("err.videoFailed") + "\n" + Tail(lastErr, 400));
         }
         else if (mic == null && sys == null)
@@ -229,6 +224,92 @@ public sealed class RecordingSession
             throw new Exception(Loc.T("err.noSource"));
         }
         if (!clock.IsRunning) clock.Start();
+    }
+
+    /// <summary>Starts one ffmpeg command; true if it is still running after 1.5 s (a bad command exits at once).</summary>
+    async Task<bool> TryStartFf(string args, HdrRecorder feeder)
+    {
+        try { File.Delete(Take.Video); } catch { }
+        lock (ffErr) ffErr.Clear();
+        Log.Write("recording ffmpeg " + args);
+        ff = Ff.StartProcess(Ff.Ffmpeg, args, stdin: true);
+        ff.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (ffErr) { ffErr.AppendLine(e.Data); if (ffErr.Length > 8000) ffErr.Remove(0, 4000); } };
+        ff.OutputDataReceived += (_, _) => { };
+        ff.BeginErrorReadLine(); ff.BeginOutputReadLine();
+        try { ff.PriorityClass = ProcessPriorityClass.High; } catch { }
+        feeder?.Start();
+        clock.Restart();
+        await Task.WhenAny(ff.WaitForExitAsync(), Task.Delay(1500));
+        if (!ff.HasExited) return true;
+        string err; lock (ffErr) err = ffErr.ToString().Trim();
+        Log.Write("ffmpeg candidate failed: " + err);
+        feeder?.Stop();
+        ff.Dispose(); ff = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Records an HDR monitor through HdrRecorder: SDR (NV12, tone-mapped like the screen) by default,
+    /// HDR10 (P010 → HEVC Main10, BT.2020 PQ) when "Record HDR" is on. False: use the normal (ddagrab) path.
+    /// </summary>
+    async Task<bool> TryStartHdr()
+    {
+        var plan = HdrRecorder.Plan(target);
+        if (plan == null) return false;
+        int fps = Math.Clamp(s.Fps, 5, 120);
+        var encs = new List<string> { EncoderName };
+        if (encs[0] != "x264") encs.Add("x264");
+        foreach (bool hdr10 in s.RecordHdr ? new[] { true, false } : new[] { false })
+            foreach (var enc in encs)
+            {
+                HdrRecorder rec;
+                try { rec = new HdrRecorder(plan.Value.mon, plan.Value.crop, fps, s.DrawMouse, hdr10); }
+                catch (Exception ex) { Log.Write("HDR capture not available, using the normal path: " + ex.Message); return false; }
+                string head = "-hide_banner -loglevel error -nostats -y";
+                string args = $"{head} {rec.InputArgs} {(hdr10 ? Hdr10Args(enc, fps, rec.Width, rec.Height) : PipeArgs(enc, fps, rec.Width, rec.Height))} -an -fps_mode cfr -r {fps} -f matroska {Ff.Q(Take.Video)}";
+                if (await TryStartFf(args, rec))
+                {
+                    hdr = rec; UsedHdrPath = true;
+                    Take.Hdr = hdr10; Take.SdrNits = HdrDisplay.Get(plan.Value.mon.Device).SdrWhite * 80;
+                    return true;
+                }
+                rec.Dispose();
+            }
+        return false;
+    }
+
+    static string Rate(int w, int h, int fps)
+    {
+        double t = Math.Round(Exporter.TargetMbps(w, h, fps, "high") * 1.15, 1);
+        return $"-b:v {Ff.F(t)}M -maxrate {Ff.F(t * 1.6)}M -bufsize {Ff.F(t * 2)}M";
+    }
+
+    /// <summary>Encoder settings for NV12 frames from the HDR capture (already tone-mapped to SDR, BT.709).</summary>
+    static string PipeArgs(string enc, int fps, int w, int h)
+    {
+        string rate = Rate(w, h, fps);
+        string c = enc switch
+        {
+            "nvenc" => $"-c:v h264_nvenc -preset p4 -tune hq -rc vbr {rate} -spatial-aq 1 -profile:v high -g {fps}",
+            "amf" => $"-c:v h264_amf -quality balanced -rc vbr_peak {rate} -g {fps}",
+            "qsv" => $"-c:v h264_qsv -preset medium -global_quality 21 {rate} -g {fps}",
+            _ => $"-c:v libx264 -preset ultrafast -crf 20 {rate} -g {fps} -pix_fmt yuv420p",
+        };
+        return c + " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv";
+    }
+
+    /// <summary>Encoder settings for HDR10: HEVC Main10 with BT.2020 / SMPTE 2084 (PQ) tags.</summary>
+    static string Hdr10Args(string enc, int fps, int w, int h)
+    {
+        string rate = Rate(w, h, fps);
+        string c = enc switch
+        {
+            "nvenc" => $"-c:v hevc_nvenc -preset p4 -tune hq -rc vbr {rate} -spatial-aq 1 -profile:v main10 -g {fps}",
+            "amf" => $"-c:v hevc_amf -quality balanced -rc vbr_peak {rate} -profile:v main10 -g {fps}",
+            "qsv" => $"-c:v hevc_qsv -preset medium {rate} -profile:v main10 -g {fps}",
+            _ => $"-c:v libx265 -preset ultrafast -crf 22 -pix_fmt yuv420p10le -x265-params hdr10=1:repeat-headers=1 -g {fps}",
+        };
+        return c + " " + Ff.Hdr10Tags;
     }
 
     static string Tail(string s, int n) => s.Length <= n ? s : "…" + s[^n..];
@@ -352,7 +433,8 @@ public sealed class RecordingSession
     {
         clock.Stop();
         // Stop video and audio at the same time: alignment is based on the end time.
-        if (ff != null && !ff.HasExited) { try { ff.StandardInput.Write("q"); ff.StandardInput.Flush(); } catch { } }
+        if (hdr != null) hdr.Stop();   // closes ffmpeg's stdin: ffmpeg finishes the file
+        else if (ff != null && !ff.HasExited) { try { ff.StandardInput.Write("q"); ff.StandardInput.Flush(); } catch { } }
         await StopAudio();
         if (ff != null)
         {
@@ -363,6 +445,7 @@ public sealed class RecordingSession
             }
             ff.Dispose(); ff = null;
         }
+        hdr?.Dispose(); hdr = null;
         status?.Invoke(Loc.T("status.preparing"));
 
         double dv = 0;
@@ -411,7 +494,7 @@ public sealed class RecordingSession
         {
             Take.Preview = Path.Combine(Take.Dir, "preview.mp4");
             string a = Take.HasAudio ? $"-i {Ff.Q(Take.Audio)} -map 0:v -map 1:a -c:a aac -b:a 192k" : "-map 0:v";
-            var (code, err) = await Ff.RunAsync($"-y -i {Ff.Q(Take.Video)} {a} -c:v copy -movflags +faststart {Ff.Q(Take.Preview)}");
+            var (code, err) = await Ff.RunAsync($"-y -i {Ff.Q(Take.Video)} {a} -c:v copy{(Take.Hdr ? " -tag:v hvc1" : "")} -movflags +faststart {Ff.Q(Take.Preview)}");
             if (code != 0) throw new Exception(Loc.T("err.previewFailed") + " " + Tail(err, 300));
         }
         else if (Take.HasAudio)
@@ -429,6 +512,7 @@ public sealed class RecordingSession
     public async Task AbortAsync()
     {
         clock.Stop();
+        hdr?.Dispose(); hdr = null;
         if (ff != null && !ff.HasExited) { try { ff.Kill(true); } catch { } }
         await StopAudio();
         await Task.Delay(200);

@@ -412,14 +412,14 @@ public sealed class ShotToast : Window
     }
 
     /// <summary>After a recording was saved: a frame from the middle of the file as the photo.</summary>
-    public static async Task<ShotToast> Recording(string path, double seconds, bool hasVideo)
+    public static async Task<ShotToast> Recording(string path, double seconds, bool hasVideo, double? hdrSdrNits = null)
     {
         if (!NotifyPolicy.Allowed(false) || !File.Exists(path)) return null;
         ImageSource thumb = null;
         var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
         bool video = hasVideo && ext is not (".mp3" or ".m4a" or ".wav" or ".flac" or ".ogg" or ".opus");
         if (ext == ".png") thumb = LoadThumb(path);
-        else if (video) thumb = await VideoFrame(path, seconds);
+        else if (video) thumb = await VideoFrame(path, seconds, hdrSdrNits);
         var size = new FileInfo(path).Length;
         string badge = ext == ".png" ? null : FormatTime(seconds);
         string s = System.IO.Path.GetFileName(path) + "  ·  " + Loc.F("toast.size", size / 1048576.0);
@@ -464,7 +464,7 @@ public sealed class ShotToast : Window
         catch { return null; }
     }
 
-    static async Task<ImageSource> VideoFrame(string video, double seconds)
+    static async Task<ImageSource> VideoFrame(string video, double seconds, double? hdrSdrNits)
     {
         try
         {
@@ -473,7 +473,7 @@ public sealed class ShotToast : Window
             foreach (var old in Directory.GetFiles(dir)) try { File.Delete(old); } catch { }
             var jpg = System.IO.Path.Combine(dir, Guid.NewGuid().ToString("N") + ".jpg");
             var at = Ff.F(Math.Max(0, seconds / 3));
-            await Ff.RunAsync($"-y -ss {at} -i {Ff.Q(video)} -frames:v 1 -vf \"scale=640:-2\" -q:v 4 {Ff.Q(jpg)}");
+            await Ff.RunAsync($"-y -ss {at} -i {Ff.Q(video)} -frames:v 1 -vf \"{(hdrSdrNits is { } nits ? Ff.ToneMap(nits) + "," : "")}scale=640:-2\" -q:v 4 {Ff.Q(jpg)}");
             var img = File.Exists(jpg) ? LoadThumb(jpg) : null;
             try { File.Delete(jpg); } catch { }
             return img;

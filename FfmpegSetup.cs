@@ -84,7 +84,7 @@ static class FfmpegSetup
             Log.Write("Downloading ffmpeg: " + Url);
             using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
             {
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("Creaps-Capture/0.0.1");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Creaps-Capture/" + Updater.Version);
                 using var resp = await http.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead);
                 resp.EnsureSuccessStatusCode();
                 long total = resp.Content.Headers.ContentLength ?? 0;

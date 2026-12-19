@@ -268,3 +268,7 @@ update.later=Later
 update.skip=Skip this version
 update.startFailedTitle=Could not start the update
 update.startFailed=The Capture installer could not be started. Download the new version from the releases page.
+
+# ---------- HDR ----------
+main.recordHdr=Record HDR (HDR10)
+main.recordHdrTip=On an HDR display: record HEVC 10-bit with HDR10 (BT.2020 PQ) instead of converting to SDR. Plays as HDR only in players and on screens that support it.

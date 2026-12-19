@@ -10,7 +10,7 @@
     <RootNamespace>Capture</RootNamespace>
     <Product>Capture</Product>
     <AssemblyTitle>Capture</AssemblyTitle>
-    <Version>0.0.1</Version>
+    <Version>0.0.2</Version>
     <Company>Creaps</Company>
     <Authors>Onur AVCI</Authors>
     <Copyright>© 2026 Onur AVCI</Copyright>
@@ -26,6 +26,7 @@
     <TieredPGO>true</TieredPGO>
     <InvariantGlobalization>false</InvariantGlobalization>
     <NoWarn>CA1416</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- Local tests: compiled only if the Tests\ folder exists and NoTests=true is not given (not part of the repo). -->
@@ -44,6 +45,8 @@
 
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.9.0" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
   </ItemGroup>
 
   <ItemGroup>

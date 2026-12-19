@@ -62,12 +62,15 @@ public static class Exporter
             double at = Math.Clamp(o.FramePos, 0, Math.Max(0, t.Duration - 0.05));
             string sc = o.Resolution switch
             {
-                "1080" => " -vf \"scale=-2:'min(1080,ih)':flags=lanczos\"",
-                "720" => " -vf \"scale=-2:'min(720,ih)':flags=lanczos\"",
-                "480" => " -vf \"scale=-2:'min(480,ih)':flags=lanczos\"",
-                _ => "",
+                "1080" => "scale=-2:'min(1080,ih)':flags=lanczos",
+                "720" => "scale=-2:'min(720,ih)':flags=lanczos",
+                "480" => "scale=-2:'min(480,ih)':flags=lanczos",
+                _ => null,
             };
-            return $"-y -ss {Ff.F(at)} -i {Ff.Q(t.Video)} -map 0:v:0 -frames:v 1 -update 1{sc} {Ff.Q(outPath)}";
+            // HDR10 recording: a PNG is SDR, so tone-map it the way the screen showed it
+            var vf = new[] { t.Hdr ? Ff.ToneMap(t.SdrNits) : null, sc }.Where(x => x != null).ToList();
+            string vfa = vf.Count > 0 ? $" -vf \"{string.Join(",", vf)}\"" : "";
+            return $"-y -ss {Ff.F(at)} -i {Ff.Q(t.Video)} -map 0:v:0 -frames:v 1 -update 1{vfa} {Ff.Q(outPath)}";
         }
 
         if (f.IsVideo)
@@ -93,7 +96,7 @@ public static class Exporter
             {
                 int fps = q == "high" ? 20 : q == "medium" ? 15 : 10;
                 int w = o.Resolution switch { "1080" => 1080, "720" => 720, "480" => 480, _ => q == "high" ? 960 : q == "medium" ? 720 : 480 };
-                a.Add($"-filter_complex \"[0:v]fps={fps},scale='min({w},iw)':-2:flags=lanczos,split[x][y];[x]palettegen=stats_mode=diff[p];[y][p]paletteuse=dither=sierra2_4a[g]\" -map \"[g]\"");
+                a.Add($"-filter_complex \"[0:v]{(t.Hdr ? Ff.ToneMap(t.SdrNits) + "," : "")}fps={fps},scale='min({w},iw)':-2:flags=lanczos,split[x][y];[x]palettegen=stats_mode=diff[p];[y][p]paletteuse=dither=sierra2_4a[g]\" -map \"[g]\"");
                 a.Add("-loop 0");
             }
             else if (copy)
@@ -105,13 +108,17 @@ public static class Exporter
                 a[1] = $"-ss {ks} -i {Ff.Q(t.Video)}";
                 if (aud) a[2] = $"-ss {ks} -i {Ff.Q(t.Audio)}";
                 a.Add($"-t {Ff.F(len)} -c:v copy -avoid_negative_ts make_zero");
+                if (t.Hdr && f.Id is "mp4" or "mov") a.Add("-tag:v hvc1");
                 if (aud) a.Add(f.Id == "mkv" ? "-c:a flac" : "-c:a aac -b:a 256k");
             }
             else if (f.Id == "webm")
             {
                 int crf = q == "high" ? 30 : q == "medium" ? 35 : 41;
                 if (scale != null) a.Add($"-vf \"{scale}\"");
-                a.Add($"-c:v libvpx-vp9 -crf {crf} -b:v 0 -deadline good -cpu-used 4 -row-mt 1 -pix_fmt yuv420p");
+                // HDR10 recording: VP9 profile 2 (10-bit) keeps it HDR
+                a.Add(t.Hdr
+                    ? $"-c:v libvpx-vp9 -crf {crf} -b:v 0 -deadline good -cpu-used 4 -row-mt 1 -profile:v 2 -pix_fmt yuv420p10le {Ff.Hdr10Tags}"
+                    : $"-c:v libvpx-vp9 -crf {crf} -b:v 0 -deadline good -cpu-used 4 -row-mt 1 -pix_fmt yuv420p");
                 if (aud) a.Add($"-c:a libopus -b:a {(q == "low" ? "96k" : "160k")}");
             }
             else
@@ -121,7 +128,17 @@ public static class Exporter
                 int ow = t.Height > 0 ? (int)Math.Round(t.Width * (double)oh / t.Height) : t.Width;
                 double mbps = TargetMbps(ow, oh, t.Fps, q);
                 string rate = $"-b:v {Ff.F(mbps)}M -maxrate {Ff.F(mbps * 1.5)}M -bufsize {Ff.F(mbps * 2)}M";
-                if (o.Encoder == "nvenc")
+                if (t.Hdr)
+                {
+                    // HDR10 recording stays HDR10: HEVC Main10 with the same tags (decoded on the CPU)
+                    if (scale != null) a.Add($"-vf \"{scale}\"");
+                    int crf = q == "high" ? 20 : q == "medium" ? 24 : 28;
+                    a.Add(o.Encoder == "nvenc"
+                        ? $"-c:v hevc_nvenc -preset p4 -rc vbr {rate} -spatial-aq 1 -profile:v main10 -pix_fmt p010le {Ff.Hdr10Tags}"
+                        : $"-c:v libx265 -preset fast -crf {crf} -pix_fmt yuv420p10le -x265-params hdr10=1:repeat-headers=1 {Ff.Hdr10Tags}");
+                    if (f.Id is "mp4" or "mov") a.Add("-tag:v hvc1");
+                }
+                else if (o.Encoder == "nvenc")
                 {
                     // p4 + spatial AQ: same quality as p5/hq (SSIM 0.974), ~2-3x faster. Plain VBR: bitrate lands on target.
                     if (o.GpuDecode)

@@ -371,7 +371,12 @@ public partial class App : Application
             IntPtr mh = main != null && main.IsVisible ? new System.Windows.Interop.WindowInteropHelper(main).Handle : IntPtr.Zero;
             if (mh != IntPtr.Zero && Native.SetWindowDisplayAffinity(mh, 0x11)) Native.DwmFlush(); else mh = IntPtr.Zero;
             System.Windows.Media.Imaging.BitmapSource frozen;
-            try { frozen = Native.CaptureVirtualScreen(); }
+            try
+            {
+                frozen = Native.CaptureVirtualScreen();
+                // HDR monitors: GDI clips the HDR desktop; replace them with the GPU-converted image (like the screen)
+                frozen = HdrCapture.FixHdrMonitors(frozen);
+            }
             finally { if (mh != IntPtr.Zero) Native.Include(mh); }
             Log.Write($"Screen frozen: {frozen.PixelWidth}x{frozen.PixelHeight} ({sw.ElapsedMilliseconds} ms)");
             // Image taken; close the Start menu etc. if open so the editor does not end up behind it

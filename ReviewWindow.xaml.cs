@@ -80,7 +80,7 @@ public partial class ReviewWindow : Window
                 var strip = Path.Combine(dir, "strip.jpg");
                 int n = 14;
                 double fps = n / dur;
-                await Ff.RunAsync($"-y -i {Ff.Q(take.Video)} -vf \"fps={Ff.F(fps)},scale=-2:72,tile={n}x1\" -frames:v 1 -q:v 4 {Ff.Q(strip)}");
+                await Ff.RunAsync($"-y -i {Ff.Q(take.Video)} -vf \"{(take.Hdr ? Ff.ToneMap(take.SdrNits) + "," : "")}fps={Ff.F(fps)},scale=-2:72,tile={n}x1\" -frames:v 1 -q:v 4 {Ff.Q(strip)}");
                 if (File.Exists(strip)) Strip.Source = LoadImg(strip);
             }
             if (take.HasAudio)
@@ -300,7 +300,8 @@ public partial class ReviewWindow : Window
     async void Save_Click(object s, RoutedEventArgs e)
     {
         var path = await Export();
-        if (path != null) _ = ShotToast.Recording(path, Math.Max(0.05, end - start), take.HasVideo);
+        bool hdrFile = take.Hdr && Path.GetExtension(path ?? "").ToLowerInvariant() is ".mp4" or ".mkv" or ".mov" or ".webm";
+        if (path != null) _ = ShotToast.Recording(path, Math.Max(0.05, end - start), take.HasVideo, hdrFile ? take.SdrNits : null);
     }
 
     // ---------- Cutline ----------

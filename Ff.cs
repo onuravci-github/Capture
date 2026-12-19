@@ -47,6 +47,16 @@ static class Ff
     public static void Reset() { _ffmpeg = null; _ffprobe = null; }
 
     public static string Q(string path) => "\"" + path + "\"";
+
+    /// <summary>Color tags of an HDR10 video stream.</summary>
+    public const string Hdr10Tags = "-color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -color_range tv";
+
+    /// <summary>
+    /// HDR10 → SDR filter for exports and thumbnails (CPU, zimg): the display's SDR white becomes 1.0, highlights roll off
+    /// (mobius keeps everything below 80% linear and compresses above), BT.709 out.
+    /// </summary>
+    public static string ToneMap(double sdrNits) =>
+        $"zscale=t=linear:npl={F(Math.Clamp(sdrNits, 80, 500))},format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:param=0.8:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
     public static string F(double v) => v.ToString("0.###", Inv);
 
     public static Process StartProcess(string exe, string args, bool stdin = false)
