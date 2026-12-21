@@ -23,7 +23,8 @@ public partial class MainWindow : Window
         LoadState();
         loading = false;
         app.StateChanged += UpdateState;
-        Closed += (_, _) => app.StateChanged -= UpdateState;
+        HubLink.Changed += RefreshHub;
+        Closed += (_, _) => { app.StateChanged -= UpdateState; HubLink.Changed -= RefreshHub; };
         UpdateState();
         Loaded += (_, _) => PlaceBottomRight();
         Deactivated += (_, _) => { if (capturing != null) Hotkey_LostFocus(capturing, null); };
@@ -45,6 +46,13 @@ public partial class MainWindow : Window
     }
 
     public void OpenSettings() => TabSet.IsChecked = true;
+
+    /// <summary>Settings tab, scrolled to the Creaps row (tray: "Creaps Hub" when the Hub is not installed yet).</summary>
+    public void ShowCreaps()
+    {
+        OpenSettings();
+        Dispatcher.BeginInvoke(() => CreapsSection.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
     void LoadState()
     {
@@ -81,6 +89,8 @@ public partial class MainWindow : Window
         UpdatesSection.Visibility = Updater.ShowSection ? Visibility.Visible : Visibility.Collapsed;
         VersionText.Text = Loc.F("main.version", Updater.Version);
         AutoUpdateOn.IsChecked = S.CheckForUpdatesAutomatically;
+        CoffeeBtn.Visibility = HubLink.CoffeeVisible ? Visibility.Visible : Visibility.Collapsed;
+        RefreshHub();
         // "Record HDR" only makes sense on an HDR display
         HdrOn.IsChecked = S.RecordHdr;
         HdrOn.Visibility = HdrDisplay.AnyHdr() ? Visibility.Visible : Visibility.Collapsed;
@@ -335,6 +345,22 @@ public partial class MainWindow : Window
     }
 
     void OpenDir_Click(object s, RoutedEventArgs e) => App.OpenFolder(S.OutputDir);
+
+    // ---------- Creaps row ----------
+    void RefreshHub()
+    {
+        bool busy = HubLink.Installing;
+        HubBtn.IsEnabled = !busy;
+        HubBtn.Content = busy
+            ? (HubLink.Progress >= 0 ? Loc.F("creaps.hubInstallingPct", HubLink.Progress * 100) : Loc.T("creaps.hubInstalling"))
+            : Loc.T(HubLink.Installed ? "creaps.hubOpen" : "creaps.hubInstall");
+        HubStatus.Text = Loc.T(!busy && HubLink.Failed ? "creaps.hubFailed" : "creaps.hubAbout");
+        HubStatus.Foreground = (System.Windows.Media.Brush)FindResource(!busy && HubLink.Failed ? "Io" : "TextFaint");
+    }
+
+    void Hub_Click(object s, RoutedEventArgs e) { HubLink.OpenOrInstall(); RefreshHub(); }
+    void Feedback_Click(object s, RoutedEventArgs e) => HubLink.SendFeedback();
+    void Coffee_Click(object s, RoutedEventArgs e) => HubLink.BuyCoffee();
 
     void Min_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Close_Click(object s, RoutedEventArgs e) => Close();

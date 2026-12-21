@@ -18,7 +18,9 @@ public class Settings
     public bool SysAudio { get; set; } = true;
     public string SysDevice { get; set; } = "";
 
-    public string HotkeyToggle { get; set; } = "Ctrl+Alt+R";
+    public string HotkeyToggle { get; set; } = "Alt+X";
+    /// <summary>1 = the start/stop default moved from Ctrl+Alt+R to Alt+X (kept untouched if the user picked another key).</summary>
+    public int HotkeyDefaults { get; set; } = 1;
     public string HotkeyAudio { get; set; } = "Ctrl+Alt+A";
     public string HotkeyShow { get; set; } = "Ctrl+Alt+K";
     public string HotkeyShot { get; set; } = "Alt+A";
@@ -53,9 +55,14 @@ public class Settings
     public string AnnotTool { get; set; } = "arrow";
     public int AnnotSize { get; set; } = 4;
     public int AnnotColor { get; set; } = 0;
+    /// <summary>How a screenshot area is chosen: "area" (rectangle), "free" (freeform) or "full" (whole screen). Last used.</summary>
+    public string ShotMode { get; set; } = "area";
 
     /// <summary>Headless tests must not write the real settings file.</summary>
     public static bool NoSave;
+
+    /// <summary>True when no settings file existed yet (the very first start on this PC). Not saved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool FirstRun { get; private set; }
 
     /// <summary>Recordings folder name of the old recorder (Kesit), still used if it exists.</summary>
     const string LegacyOutputFolder = "Kesit Kayıtları";
@@ -77,9 +84,24 @@ public class Settings
 
     public static Settings Load()
     {
-        try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var json = File.ReadAllText(FilePath);
+                var s = JsonSerializer.Deserialize<Settings>(json) ?? new();
+                // settings from before the Alt+X default: move the untouched old default over, once
+                if (!json.Contains("\"HotkeyDefaults\""))
+                {
+                    if (s.HotkeyToggle == "Ctrl+Alt+R") s.HotkeyToggle = "Alt+X";
+                    s.HotkeyDefaults = 1;
+                    s.Save();
+                }
+                return s;
+            }
+        }
         catch { }
-        return new Settings();
+        return new Settings { FirstRun = !File.Exists(FilePath) };
     }
 
     /// <summary>If the recordings folder is empty (first start), set the default once the language is known.</summary>

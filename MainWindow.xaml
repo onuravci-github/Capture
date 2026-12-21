@@ -251,6 +251,50 @@
           </Border>
         </StackPanel>
 
+        <!-- Creaps: the Hub, feedback, coffee -->
+        <StackPanel x:Name="CreapsSection">
+          <TextBlock Text="CREAPS" Style="{StaticResource SectionTitle}" Margin="2,6,0,6"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource AccentSoft}" VerticalAlignment="Center" Margin="0,0,10,0">
+                  <!-- four app tiles -->
+                  <Path Fill="{StaticResource AccentHover}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Path.Data>
+                      <GeometryGroup>
+                        <RectangleGeometry Rect="0,0,5.5,5.5" RadiusX="1.6" RadiusY="1.6"/>
+                        <RectangleGeometry Rect="7.5,0,5.5,5.5" RadiusX="1.6" RadiusY="1.6"/>
+                        <RectangleGeometry Rect="0,7.5,5.5,5.5" RadiusX="1.6" RadiusY="1.6"/>
+                        <RectangleGeometry Rect="7.5,7.5,5.5,5.5" RadiusX="2.75" RadiusY="2.75"/>
+                      </GeometryGroup>
+                    </Path.Data>
+                  </Path>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                  <TextBlock Text="Creaps Hub" FontSize="12.5"/>
+                  <TextBlock x:Name="HubStatus" FontSize="11" Foreground="{StaticResource TextFaint}" TextWrapping="Wrap" Margin="0,2,0,0" Text="{l:T creaps.hubAbout}"/>
+                </StackPanel>
+                <Button x:Name="HubBtn" Grid.Column="2" Height="28" Padding="12,0" MinWidth="96" VerticalAlignment="Center" Click="Hub_Click"/>
+              </Grid>
+              <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,10"/>
+              <DockPanel LastChildFill="False">
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Height="28" Padding="6,0,8,0" Margin="-6,0,0,0" Click="Feedback_Click" ToolTip="{l:T creaps.feedbackTip}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE715;" FontFamily="{StaticResource Icons}" FontSize="13" VerticalAlignment="Center" Margin="0,1,8,0"/>
+                    <TextBlock Text="{l:T creaps.feedback}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="CoffeeBtn" DockPanel.Dock="Right" Style="{StaticResource CoffeeButton}" Height="28" Content="{l:T creaps.coffee}" Click="Coffee_Click" Visibility="Collapsed"/>
+              </DockPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <Grid Margin="2,6,0,0">
           <TextBlock FontSize="11" Foreground="{StaticResource TextFaint}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,120,0"
                      Text="{l:T main.trayNote}"/>

@@ -176,6 +176,16 @@ fmt.lossless=lossless
 # ---------- screenshot editor ----------
 annot.windowTitle=Capture: screenshot
 annot.hint=Drag to select an area, then draw on it  ·  drag the edge to move, the top circle to rotate  ·  Ctrl+C: copy  ·  Ctrl+S: save  ·  Esc: close
+annot.hintFree=Draw around what you want to capture, then draw on it  ·  drag the outline to move it  ·  Ctrl+C: copy  ·  Ctrl+S: save  ·  Esc: close
+annot.hintFull=Click to capture the whole screen  ·  Esc: close
+annot.hintFullMany=Click a screen to capture it  ·  Shift+click: all screens  ·  Esc: close
+annot.modeArea=Area
+annot.modeFree=Freeform
+annot.modeFull=Full screen
+annot.modeAreaTip=Drag a rectangle (1)
+annot.modeFreeTip=Draw any shape; outside it stays transparent in PNG (2)
+annot.modeFullTip=Capture the whole screen (3 / F)
+annot.modeFullTipMany=Capture the screen you're on (3 / F)  ·  Shift: all screens
 annot.sizeTip=Thickness / text size (+ / −)
 annot.fillTip=Fill: shapes get a translucent fill, text gets a background (F)
 annot.copyTip=Copy and close (Ctrl+C / Enter)
@@ -275,3 +285,14 @@ main.recordHdrTip=On an HDR display: record HEVC 10-bit with HDR10 (BT.2020 PQ) 
 
 # ---------- frame check ----------
 review.frameNote=The screen showed about {0} different frames per second in this recording ({1} recorded). Games that use frame generation (for example DLSS Frame Generation) make their extra frames in a way Windows' screen capture usually can't see, so only the rendered frames are recorded.
+
+# ---------- Creaps row (Settings) ----------
+creaps.hubAbout=All Creaps apps in one place.
+creaps.hubOpen=Open Creaps Hub
+creaps.hubInstall=Install Creaps Hub
+creaps.hubInstalling=Installing…
+creaps.hubInstallingPct=Installing… {0:0}%
+creaps.hubFailed=Couldn't install Creaps Hub. Check your connection and try again.
+creaps.feedback=Send feedback
+creaps.feedbackTip=Opens a ready-made email to Creaps: ideas, bugs, questions.
+creaps.coffee=Buy me a coffee

@@ -88,6 +88,7 @@ public partial class App : Application
         S = Settings.Load();
         Loc.Init(S.Language);
         S.FillDefaults();
+        if (S.FirstRun && AppPaths.Override == null) ApplyFirstRunDefaults();
         RecordingSession.CleanupOldTakes();
 
         tray = new Tray();
@@ -114,6 +115,17 @@ public partial class App : Application
 
         if (!args.Contains("--tray")) ShowMain();
         else ScheduleTrim();
+    }
+
+    /// <summary>
+    /// Very first start on this PC (no settings file yet): start with Windows, in the tray, so the shortcuts keep working
+    /// after a restart. Only once: the settings file written here marks it done, and a user's later choice is never touched.
+    /// </summary>
+    void ApplyFirstRunDefaults()
+    {
+        try { if (!Native.GetAutoStart()) Native.SetAutoStart(true); Log.Write("First start: start with Windows (in the tray) turned on."); }
+        catch (Exception ex) { Log.Write("First start: could not turn on start with Windows: " + ex.Message); }
+        S.Save();
     }
 
     /// <summary>Prepares ffmpeg (downloads it if needed) and detects the encoder. On failure it only notifies.</summary>
@@ -311,6 +323,8 @@ public partial class App : Application
         Item(Loc.T("tray.settings"), () => { ShowMain(); main?.OpenSettings(); });
         Item(Loc.T("common.openFolder"), () => OpenFolder(S.OutputDir));
         m.Items.Add(new Separator());
+        // Creaps Hub: open it, or (not installed yet) show the Creaps row in Settings with its "Install" button
+        Item("Creaps Hub", () => { if (HubLink.Installed) HubLink.OpenOrInstall(); else { ShowMain(); main?.ShowCreaps(); } });
         Item(Loc.T("tray.quit"), Quit);
         Native.SetForegroundWindow(tray.Handle);
         m.Placement = PlacementMode.MousePoint;

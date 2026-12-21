@@ -34,6 +34,37 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Capture mode chips on the selection overlay: Area · Freeform · Full screen -->
+    <Style x:Key="ModeBtn" TargetType="RadioButton">
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Margin" Value="1,0"/>
+      <Setter Property="Padding" Value="9,0,12,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
+      <Setter Property="GroupName" Value="modes"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="15" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{StaticResource Bg3}"/>
+                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{StaticResource AccentSoft}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Swatch" TargetType="RadioButton">
       <Setter Property="Width" Value="22"/>
       <Setter Property="Height" Value="22"/>
@@ -91,8 +122,12 @@
 
     <!-- UI layer (DIP) -->
     <Canvas x:Name="Ui">
+      <Border x:Name="ModeBar" Style="{StaticResource Floating}" CornerRadius="19" Padding="3">
+        <StackPanel x:Name="Modes" Orientation="Horizontal"/>
+      </Border>
+
       <Border x:Name="Hint" Style="{StaticResource Floating}" Padding="16,10" IsHitTestVisible="False">
-        <TextBlock FontSize="13" Foreground="White" Text="{l:T annot.hint}"/>
+        <TextBlock x:Name="HintText" FontSize="13" Foreground="White" Text="{l:T annot.hint}"/>
       </Border>
 
       <Border x:Name="Bar" Style="{StaticResource Floating}" Visibility="Collapsed">

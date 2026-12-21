@@ -19,7 +19,8 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 - **Trim and save:** after you stop, a review window lets you play, trim the start and end, and save as MP4, MKV, WebM, MOV,
   GIF, a PNG frame, MP3, M4A, WAV, FLAC, OGG or Opus. "Fast" mode cuts without re-encoding in seconds.
 - **Open in Cutline:** sends the recording straight to the Cutline video editor (if Cutline is installed).
-- **Screenshots:** freezes the screen, lets you select (and rotate) an area and draw on it: arrow, line, rectangle, ellipse,
+- **Screenshots:** freezes the screen, lets you select an area (rotatable), a freeform shape (transparent outside) or a
+  full screen, and draw on it: arrow, line, rectangle, ellipse,
   pen, highlighter, text, numbered steps and pixelate. Copy to the clipboard or save as PNG/JPEG.
 - **HDR displays:** with Windows HDR on, recordings and screenshots look the way the screen does: the HDR desktop is
   captured in floating point and converted on the graphics card, mapping Windows' *SDR content brightness* to white and
@@ -29,7 +30,7 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 - **Its own notifications:** after a screenshot or a saved recording, a small polaroid-style card shows a thumbnail of the
   shot with *Open*, *Copy*, *Show in folder* and *Open in Cutline*. It never takes focus, stays quiet while a fullscreen app or
   game runs or Focus Assist / Do Not Disturb is on, and can be turned off in Settings.
-- **Global shortcuts** (changeable): `Ctrl+Alt+R` start/stop, `Ctrl+Alt+A` audio only, `Ctrl+Alt+K` show window,
+- **Global shortcuts** (changeable): `Alt+X` start/stop, `Ctrl+Alt+A` audio only, `Ctrl+Alt+K` show window,
   `Alt+A` screenshot.
 - **English / Turkish** interface, chosen from the Windows language on first start and changeable in Settings.
 

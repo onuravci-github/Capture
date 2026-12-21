@@ -19,7 +19,8 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 - **Kırp ve kaydet:** durdurunca açılan pencerede oynatır, baştan/sondan kırpar ve MP4, MKV, WebM, MOV, GIF, PNG kare, MP3, M4A,
   WAV, FLAC, OGG ya da Opus olarak kaydedersin. "Hızlı" kip yeniden kodlamadan saniyeler içinde keser.
 - **Cutline'da aç:** kaydı doğrudan Cutline video düzenleyicisine gönderir (Cutline kuruluysa).
-- **Ekran görüntüsü:** ekranı dondurur, bir alan seçtirip (döndürülebilir) üstüne çizdirir: ok, çizgi, dikdörtgen, elips,
+- **Ekran görüntüsü:** ekranı dondurur; bir alan (döndürülebilir), serbest bir şekil (dışı saydam) ya da tam ekran
+  seçtirip üstüne çizdirir: ok, çizgi, dikdörtgen, elips,
   kalem, vurgulayıcı, yazı, numaralı adımlar ve pikselleştirme. Panoya kopyala ya da PNG/JPEG kaydet.
 - **HDR ekranlar:** Windows HDR açıkken kayıtlar ve ekran görüntüleri ekranda göründüğü gibi olur: HDR masaüstü kayan
   noktalı olarak yakalanır ve ekran kartında dönüştürülür; Windows'un *SDR içerik parlaklığı* beyaz kabul edilir, çok parlak
@@ -29,7 +30,7 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 - **Kendi bildirimi:** ekran görüntüsünden ya da kaydı kaydettikten sonra polaroid görünümlü küçük bir kart, çekilen görüntünün
   küçük resmini *Aç*, *Kopyala*, *Klasörde göster* ve *Cutline'da aç* düğmeleriyle gösterir. Odağı hiç almaz, tam ekran bir
   uygulama ya da oyun açıkken veya Odaklanma Yardımı / Rahatsız Etmeyin açıkken susar, Ayarlar'dan kapatılabilir.
-- **Genel kısayollar** (değiştirilebilir): `Ctrl+Alt+R` başlat/durdur, `Ctrl+Alt+A` yalnız ses, `Ctrl+Alt+K` pencereyi göster,
+- **Genel kısayollar** (değiştirilebilir): `Alt+X` başlat/durdur, `Ctrl+Alt+A` yalnız ses, `Ctrl+Alt+K` pencereyi göster,
   `Alt+A` ekran görüntüsü.
 - **English / Türkçe** arayüz: ilk açılışta Windows diline göre seçilir, Ayarlar'dan değiştirilir.
 

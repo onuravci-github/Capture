@@ -176,6 +176,16 @@ fmt.lossless=kayıpsız
 # ---------- ekran görüntüsü düzenleyicisi ----------
 annot.windowTitle=Capture: ekran görüntüsü
 annot.hint=Alanı sürükleyerek seç, sonra doğrudan çiz  ·  kenarından tutup taşı, üstteki daireyle döndür  ·  Ctrl+C: kopyala  ·  Ctrl+S: kaydet  ·  Esc: kapat
+annot.hintFree=Almak istediğin yeri serbestçe çevrele, sonra doğrudan çiz  ·  çizgiden tutup taşı  ·  Ctrl+C: kopyala  ·  Ctrl+S: kaydet  ·  Esc: kapat
+annot.hintFull=Tüm ekranı almak için tıkla  ·  Esc: kapat
+annot.hintFullMany=Almak istediğin ekrana tıkla  ·  Shift+tık: tüm ekranlar  ·  Esc: kapat
+annot.modeArea=Alan
+annot.modeFree=Serbest
+annot.modeFull=Tam ekran
+annot.modeAreaTip=Dikdörtgen sürükle (1)
+annot.modeFreeTip=İstediğin şekli çiz; dışı PNG'de saydam kalır (2)
+annot.modeFullTip=Tüm ekranı al (3 / F)
+annot.modeFullTipMany=Üzerinde olduğun ekranı al (3 / F)  ·  Shift: tüm ekranlar
 annot.sizeTip=Kalınlık / yazı boyutu (+ / −)
 annot.fillTip=Doldur: şekiller yarı saydam dolar, yazıya zemin gelir (F)
 annot.copyTip=Kopyala ve kapat (Ctrl+C / Enter)
@@ -275,3 +285,14 @@ main.recordHdrTip=HDR ekranda: SDR'ye dönüştürmek yerine HDR10 (BT.2020 PQ) 
 
 # ---------- kare denetimi ----------
 review.frameNote=Bu kayıtta ekran saniyede yaklaşık {0} farklı kare gösterdi ({1} kaydedildi). Kare üretimi kullanan oyunlar (örneğin DLSS Frame Generation) ek karelerini Windows'un ekran yakalamasının genelde göremediği bir yolla üretir; bu yüzden yalnız oyunun çizdiği kareler kaydedilir.
+
+# ---------- Creaps satırı (Ayarlar) ----------
+creaps.hubAbout=Tüm Creaps uygulamaları tek yerde.
+creaps.hubOpen=Creaps Hub'ı aç
+creaps.hubInstall=Creaps Hub'ı kur
+creaps.hubInstalling=Kuruluyor…
+creaps.hubInstallingPct=Kuruluyor… %{0:0}
+creaps.hubFailed=Creaps Hub kurulamadı. Bağlantını denetleyip yeniden dene.
+creaps.feedback=Geri bildirim gönder
+creaps.feedbackTip=Creaps'e hazır bir e-posta taslağı açar: öneri, hata, soru.
+creaps.coffee=Bana bir kahve ısmarla

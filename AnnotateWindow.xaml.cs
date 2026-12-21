@@ -13,6 +13,8 @@ namespace Capture;
 /// <summary>
 /// One-step screenshot: select an area on the frozen screen and draw on it in place
 /// (arrow, line, rectangle, ellipse, pen, highlighter, text, number, pixelate).
+/// Ways to select (the pill at the top, 1/2/3, F): Area (rectangle), Freeform (lasso: output is the shape's bounding box,
+/// transparent outside the shape) and Full screen (one click takes the screen; Shift: all screens).
 /// Ctrl+C / Enter: copy and close · Ctrl+S: save (+clipboard) and close · Esc: close.
 /// The drawing canvas uses physical pixels; the output is the exact pixels of the selected area.
 /// </summary>
@@ -45,6 +47,14 @@ public partial class AnnotateWindow : Window
     int handle = -1;
     Point anchor;
     Rect startSel;
+    // Capture mode for new selections: "area" (rectangle), "free" (lasso), "full" (a whole screen)
+    string shotMode = "area";
+    readonly Dictionary<string, RadioButton> modeBtns = new();
+    List<Point> lasso;              // freeform outline in pixels (null: rectangle selection)
+    List<Point> startLasso;
+    Geometry lassoGeo;              // closed outline, cached
+    Native.MonitorInfo topMon;      // screen the mode pill and the hint are on
+    internal bool PinTop;           // tests: keep the pill on topMon instead of following the mouse
     static readonly Brush DimBrush = Solid(Color.FromArgb(0x8C, 0x05, 0x06, 0x0A));
     readonly Path dim = new() { Fill = DimBrush };
     readonly Polygon selLine = new();
@@ -100,6 +110,7 @@ public partial class AnnotateWindow : Window
 
         BuildTools();
         BuildSwatches();
+        BuildModes();
         var S = App.Me?.S;
         if (S != null)
         {
@@ -109,6 +120,7 @@ public partial class AnnotateWindow : Window
         }
         SizeSlider.Value = size;
         SelectColor(color);
+        SetShotMode(S?.ShotMode is "free" or "full" ? S.ShotMode : "area", false);
         SelectTool("area");
 
         SourceInitialized += (_, _) =>
@@ -164,6 +176,50 @@ public partial class AnnotateWindow : Window
         }
     }
 
+    void BuildModes()
+    {
+        bool many = mons.Count > 1;
+        var defs = new (string id, string label, string tip, FrameworkElement icon)[]
+        {
+            ("area", Loc.T("annot.modeArea"), Loc.T("annot.modeAreaTip"), PathIcon("M2.5,5 V2.5 H5 M8,2.5 H10 M13,2.5 H15.5 V5 M15.5,8 V10 M15.5,13 V15.5 H13 M10,15.5 H8 M5,15.5 H2.5 V13 M2.5,10 V8")),
+            ("free", Loc.T("annot.modeFree"), Loc.T("annot.modeFreeTip"), PathIcon("M9,3 C14,2.5 16.5,5.5 15.5,8.5 C14.5,11.5 10,12 7,11.5 C3.5,11 1.5,8.5 2.5,6 C3.3,4 5.5,3.2 9,3 Z M6.5,11.5 C5.5,13 6.5,15 8.5,15.5")),
+            ("full", Loc.T("annot.modeFull"), Loc.T(many ? "annot.modeFullTipMany" : "annot.modeFullTip"), PathIcon("M2,3 H16 V12.5 H2 Z M6.5,15.5 H11.5 M9,12.5 V15.5")),
+        };
+        foreach (var (id, label, tip, icon) in defs)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            icon.Margin = new Thickness(0, 0, 6, 0); icon.VerticalAlignment = VerticalAlignment.Center;
+            sp.Children.Add(icon);
+            sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            var b = new RadioButton { Style = (Style)FindResource("ModeBtn"), Content = sp, ToolTip = tip, Tag = id };
+            // Click (not Checked): "Full screen" takes the screen even when it is already the chosen mode
+            b.Click += (_, _) => { SetShotMode(id, true); if (id == "full") SelectScreen(null, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); };
+            Modes.Children.Add(b);
+            modeBtns[id] = b;
+        }
+    }
+
+    /// <summary>How the next selection is made. user: remember it in the settings.</summary>
+    public void SetShotMode(string id, bool user)
+    {
+        shotMode = id;
+        if (modeBtns.TryGetValue(id, out var b)) b.IsChecked = true;
+        HintText.Text = Loc.T(id switch { "free" => "annot.hintFree", "full" => mons.Count > 1 ? "annot.hintFullMany" : "annot.hintFull", _ => "annot.hint" });
+        if (user && App.Me?.S is { } st && st.ShotMode != id) { st.ShotMode = id; st.Save(); }
+        if (IsLoaded) PlaceHint();
+    }
+
+    /// <summary>Full screen: selects the screen under <paramref name="px"/> (pixels; null = under the mouse), or all screens.</summary>
+    void SelectScreen(Point? px, bool all)
+    {
+        if (all) { SetSelection(virt); return; }
+        Native.POINT c;
+        if (px is { } q) c = new Native.POINT { X = (int)q.X + virt.Left, Y = (int)q.Y + virt.Top };
+        else Native.GetCursorPos(out c);
+        var m = mons.FirstOrDefault(x => c.X >= x.Bounds.Left && c.X < x.Bounds.Right && c.Y >= x.Bounds.Top && c.Y < x.Bounds.Bottom) ?? topMon ?? mons[0];
+        SetSelection(m.Bounds);
+    }
+
     void BuildSwatches()
     {
         for (int i = 0; i < Palette.Length; i++)
@@ -192,6 +248,8 @@ public partial class AnnotateWindow : Window
         if (id is not ("area" or "select")) drawTool = id;
         if (id != "select") Select(null);
         UpdateCursor(null);
+        ModeBar.Visibility = id == "area" && selMode != SelMode.New ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLoaded) PlaceHint();
         if (App.Me?.S != null && id is not ("area" or "select")) { App.Me.S.AnnotTool = id; App.Me.S.Save(); }
     }
 
@@ -224,7 +282,23 @@ public partial class AnnotateWindow : Window
     /// <summary>Screen point → unrotated selection coordinate.</summary>
     Point ToLocal(Point p) => angle == 0 ? p : Rot(p, Center, -angle);
     Point ToWorld(Point p) => angle == 0 ? p : Rot(p, Center, angle);
-    bool InSel(Point p) => HasSel && sel.Contains(ToLocal(p));
+    bool InSel(Point p) => HasSel && (lasso != null ? LassoGeo.FillContains(p) : sel.Contains(ToLocal(p)));
+    Geometry LassoGeo => lassoGeo ??= LassoGeometry(lasso, 0, 0);
+
+    /// <summary>The freeform outline as a closed shape (nonzero fill: a loop that crosses itself stays filled).</summary>
+    static Geometry LassoGeometry(List<Point> pts, double dx, double dy)
+    {
+        var f = new PathFigure { StartPoint = new Point(pts[0].X - dx, pts[0].Y - dy), IsClosed = true, IsFilled = true };
+        f.Segments.Add(new PolyLineSegment(pts.Skip(1).Select(q => new Point(q.X - dx, q.Y - dy)), true));
+        var g = new PathGeometry { FillRule = FillRule.Nonzero }; g.Figures.Add(f); g.Freeze();
+        return g;
+    }
+
+    static Rect BoundsOf(List<Point> pts)
+    {
+        double l = pts.Min(q => q.X), t = pts.Min(q => q.Y), r = pts.Max(q => q.X), b = pts.Max(q => q.Y);
+        return new Rect(new Point(l, t), new Point(r, b));
+    }
     Point[] Corners() => new[] { sel.TopLeft, sel.TopRight, sel.BottomRight, sel.BottomLeft }.Select(ToWorld).ToArray();
     Rect WorldBounds()
     {
@@ -252,22 +326,39 @@ public partial class AnnotateWindow : Window
         double k = dpi; // The Over layer is scaled by 1/dpi: multiply to keep a constant on-screen size
         bool has = HasSel;
         // Dimming: whole screen with a hole for the selection (even-odd fill; works for rotated selections too)
-        var gg = new GeometryGroup { FillRule = FillRule.EvenOdd };
-        gg.Children.Add(new RectangleGeometry(new Rect(0, 0, pw, ph)));
-        if (has) gg.Children.Add(Poly(Corners()));
-        gg.Freeze();
-        dim.Data = gg;
+        bool free = lasso != null && lasso.Count >= 2;
+        if (free && selMode != SelMode.New)
+        {
+            // finished freeform shape: the screen minus the filled outline
+            var cg = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, pw, ph)), LassoGeo);
+            cg.Freeze();
+            dim.Data = cg;
+        }
+        else
+        {
+            var gg = new GeometryGroup { FillRule = FillRule.EvenOdd };
+            gg.Children.Add(new RectangleGeometry(new Rect(0, 0, pw, ph)));
+            if (free) gg.Children.Add(LassoGeometry(lasso, 0, 0)); // while drawing (cheap; even-odd is fine for a moment)
+            else if (has) gg.Children.Add(Poly(Corners()));
+            gg.Freeze();
+            dim.Data = gg;
+        }
 
-        var vis = has ? Visibility.Visible : Visibility.Collapsed;
-        selLine.Visibility = sizeTag.Visibility = rotHandle.Visibility = rotStem.Visibility = vis;
-        foreach (var h in handles) h.Visibility = vis;
+        var vis = has || free ? Visibility.Visible : Visibility.Collapsed;
+        var hvis = has && lasso == null ? Visibility.Visible : Visibility.Collapsed; // a freeform shape is moved, not resized or rotated
+        selLine.Visibility = vis;
+        sizeTag.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+        rotHandle.Visibility = rotStem.Visibility = hvis;
+        foreach (var h in handles) h.Visibility = hvis;
         Bar.Visibility = Side.Visibility = has && selMode != SelMode.New ? Visibility.Visible : Visibility.Collapsed;
-        Hint.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
+        ModeBar.Visibility = tool == "area" && selMode != SelMode.New ? Visibility.Visible : Visibility.Collapsed;
+        Hint.Visibility = has || free ? Visibility.Collapsed : Visibility.Visible;
         PlaceHint();
+        selLine.StrokeThickness = 1.5 * k;
+        if (free) selLine.Points = new PointCollection(lasso);
         if (!has) return;
 
-        selLine.StrokeThickness = 1.5 * k;
-        selLine.Points = new PointCollection(Corners());
+        if (!free) selLine.Points = new PointCollection(Corners());
         double hs = 8 * k;
         var hl = HandleLocals();
         for (int i = 0; i < 8; i++)
@@ -291,7 +382,7 @@ public partial class AnnotateWindow : Window
         sizeTag.CornerRadius = new CornerRadius(5 * k);
         sizeTag.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var wb = WorldBounds();
-        double tagTop = Math.Min(wb.Top, rh.Y - rs / 2);
+        double tagTop = lasso != null ? wb.Top : Math.Min(wb.Top, rh.Y - rs / 2);
         double ty = tagTop - sizeTag.DesiredSize.Height - 6 * k;
         if (ty < 2) ty = wb.Top + 6 * k;
         Canvas.SetLeft(sizeTag, Math.Max(2, wb.Left)); Canvas.SetTop(sizeTag, ty);
@@ -300,36 +391,59 @@ public partial class AnnotateWindow : Window
         ShowSelBox();
     }
 
+    /// <summary>Mode pill at the top centre of the screen under the mouse, the hint below it (they follow the mouse until something is selected).</summary>
     void PlaceHint()
     {
-        if (Hint.Visibility != Visibility.Visible) return;
-        Native.GetCursorPos(out var c);
-        var m = mons.FirstOrDefault(x => c.X >= x.Bounds.Left && c.X < x.Bounds.Right && c.Y >= x.Bounds.Top && c.Y < x.Bounds.Bottom) ?? mons.FirstOrDefault(x => x.Primary) ?? mons[0];
+        bool hint = Hint.Visibility == Visibility.Visible, bar = ModeBar.Visibility == Visibility.Visible;
+        if (!hint && !bar) return;
+        if (topMon == null || (hint && selMode == SelMode.None && !PinTop))
+        {
+            Native.GetCursorPos(out var c);
+            topMon = mons.FirstOrDefault(x => c.X >= x.Bounds.Left && c.X < x.Bounds.Right && c.Y >= x.Bounds.Top && c.Y < x.Bounds.Bottom) ?? topMon ?? mons.FirstOrDefault(x => x.Primary) ?? mons[0];
+        }
+        var m = topMon;
         var md = ToDip(new Rect(m.Bounds.Left - virt.Left, m.Bounds.Top - virt.Top, m.Bounds.W, m.Bounds.H));
-        Hint.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Canvas.SetLeft(Hint, md.X + (md.Width - Hint.DesiredSize.Width) / 2);
-        Canvas.SetTop(Hint, md.Y + 24);
+        double y = md.Y + 18;
+        if (bar)
+        {
+            ModeBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(ModeBar, md.X + (md.Width - ModeBar.DesiredSize.Width) / 2);
+            Canvas.SetTop(ModeBar, y);
+            y += ModeBar.DesiredSize.Height + 8;
+        }
+        if (hint)
+        {
+            Hint.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(Hint, md.X + (md.Width - Hint.DesiredSize.Width) / 2);
+            Canvas.SetTop(Hint, y);
+        }
     }
 
     void PlaceBars()
     {
         if (Bar.Visibility != Visibility.Visible) return;
-        double W = ActualWidth > 0 ? ActualWidth : pw / dpi, H = ActualHeight > 0 ? ActualHeight : ph / dpi;
-        var s = ToDip(WorldBounds());
+        var wbPx = WorldBounds();
+        var s = ToDip(wbPx);
+        // Keep the toolbars on the screen the selection is on (a full-screen selection must not push them onto the next screen)
+        int cx = (int)(wbPx.X + wbPx.Width / 2) + virt.Left, cy = (int)(wbPx.Y + wbPx.Height / 2) + virt.Top;
+        var m = mons.FirstOrDefault(x => cx >= x.Bounds.Left && cx < x.Bounds.Right && cy >= x.Bounds.Top && cy < x.Bounds.Bottom);
+        var area = m != null ? ToDip(new Rect(m.Bounds.Left - virt.Left, m.Bounds.Top - virt.Top, m.Bounds.W, m.Bounds.H))
+                             : new Rect(0, 0, ActualWidth > 0 ? ActualWidth : pw / dpi, ActualHeight > 0 ? ActualHeight : ph / dpi);
+        double L = area.Left + 4, T = area.Top + 4, R = area.Right - 4, B = area.Bottom - 4;
         Bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Side.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double bw = Bar.DesiredSize.Width, bh = Bar.DesiredSize.Height, sw = Side.DesiredSize.Width, sh = Side.DesiredSize.Height;
 
-        double bx = Math.Clamp(s.Right - bw, 4, Math.Max(4, W - bw - 4));
+        double bx = Math.Clamp(s.Right - bw, L, Math.Max(L, R - bw));
         double by = s.Bottom + 8;
-        if (by + bh > H - 4) by = s.Top - bh - 8;
-        if (by < 4) by = Math.Max(4, s.Bottom - bh - 8);
+        if (by + bh > B) by = s.Top - bh - 8;
+        if (by < T) by = Math.Max(T, s.Bottom - bh - 8);
         Canvas.SetLeft(Bar, bx); Canvas.SetTop(Bar, by);
 
         double sx = s.Right + 8;
-        if (sx + sw > W - 4) sx = s.Left - sw - 8;
-        if (sx < 4) sx = Math.Max(4, s.Right - sw - 8);
-        double sy = Math.Clamp(s.Top, 4, Math.Max(4, H - sh - 4));
+        if (sx + sw > R) sx = s.Left - sw - 8;
+        if (sx < L) sx = Math.Max(L, s.Right - sw - 8);
+        double sy = Math.Clamp(s.Top, T, Math.Max(T, B - sh));
         Canvas.SetLeft(Side, sx); Canvas.SetTop(Side, sy);
     }
 
@@ -339,7 +453,7 @@ public partial class AnnotateWindow : Window
         var b = angle == 0 ? sel : WorldBounds();
         int x = (int)Math.Floor(b.X + 0.5), y = (int)Math.Floor(b.Y + 0.5);
         int w = (int)Math.Round(b.Right) - x, h = (int)Math.Round(b.Bottom) - y;
-        if (angle != 0) { x = (int)Math.Floor(b.X); y = (int)Math.Floor(b.Y); w = (int)Math.Ceiling(b.Right) - x; h = (int)Math.Ceiling(b.Bottom) - y; }
+        if (angle != 0 || lasso != null) { x = (int)Math.Floor(b.X); y = (int)Math.Floor(b.Y); w = (int)Math.Ceiling(b.Right) - x; h = (int)Math.Ceiling(b.Bottom) - y; }
         int x0 = Math.Clamp(x, 0, pw - 1), y0 = Math.Clamp(y, 0, ph - 1);
         w -= x0 - x; h -= y0 - y;
         return new Int32Rect(x0, y0, Math.Clamp(w, 1, pw - x0), Math.Clamp(h, 1, ph - y0));
@@ -348,7 +462,7 @@ public partial class AnnotateWindow : Window
     /// <summary>0-7 edge/corner handle, 8 rotation handle, -1 none.</summary>
     int HandleAt(Point p)
     {
-        if (!HasSel) return -1;
+        if (!HasSel || lasso != null) return -1;
         double tol = 9 * dpi;
         if ((ToWorld(RotHandleLocal) - p).Length <= tol + 2) return 8;
         var hl = HandleLocals();
@@ -360,6 +474,7 @@ public partial class AnnotateWindow : Window
     bool OnBorder(Point p)
     {
         if (!HasSel) return false;
+        if (lasso != null) return LassoGeo.StrokeContains(new Pen(Brushes.Black, 14 * dpi), p);
         var l = ToLocal(p); double b = 7 * dpi;
         return Rect.Inflate(sel, b, b).Contains(l) && !(sel.Width > 2 * b && sel.Height > 2 * b && Rect.Inflate(sel, -b, -b).Contains(l));
     }
@@ -387,7 +502,7 @@ public partial class AnnotateWindow : Window
     {
         sel = new Rect(r.Left - virt.Left, r.Top - virt.Top, r.W, r.H);
         sel.Intersect(new Rect(0, 0, pw, ph));
-        angle = 0;
+        angle = 0; lasso = null; lassoGeo = null;
         if (tool == "area" && HasSel) SelectTool(drawTool);
         LayoutSel();
     }
@@ -395,6 +510,7 @@ public partial class AnnotateWindow : Window
     /// <summary>Rotate the selection (degrees). For tests and the keyboard.</summary>
     public void SetRotation(double deg)
     {
+        if (lasso != null) return; // a freeform shape is not rotated
         angle = Math.Round(((deg % 360) + 540) % 360 - 180, 1);
         if (Math.Abs(angle) < 0.05) angle = 0;
         LayoutSel();
@@ -411,7 +527,7 @@ public partial class AnnotateWindow : Window
 
     void BeginSel(SelMode m, Point raw)
     {
-        selMode = m; anchor = raw; startSel = sel; startAngle = angle;
+        selMode = m; anchor = raw; startSel = sel; startAngle = angle; startLasso = lasso?.ToList();
         Ink.CaptureMouse();
         LayoutSel();
     }
@@ -436,11 +552,14 @@ public partial class AnnotateWindow : Window
                 if (e.ClickCount == 2) { CopyAndClose(); return; }
                 BeginSel(SelMode.Move, raw);
             }
+            else if (shotMode == "full") SelectScreen(raw, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             else
             {
                 angle = 0;
-                sel = new Rect(ClampFull(raw), ClampFull(raw));
-                BeginSel(SelMode.New, ClampFull(raw));
+                var c0 = ClampFull(raw);
+                lasso = shotMode == "free" ? new List<Point> { c0 } : null; lassoGeo = null;
+                sel = new Rect(c0, c0);
+                BeginSel(SelMode.New, c0);
             }
             return;
         }
@@ -520,7 +639,15 @@ public partial class AnnotateWindow : Window
             var p = ClampFull(raw);
             switch (selMode)
             {
-                case SelMode.New: sel = new Rect(anchor, p); break;
+                case SelMode.New:
+                    if (lasso != null)
+                    {
+                        if ((p - lasso[^1]).Length < 1.5 * dpi) return;
+                        lasso.Add(p); lassoGeo = null;
+                        sel = BoundsOf(lasso);
+                    }
+                    else sel = new Rect(anchor, p);
+                    break;
                 case SelMode.Move:
                     double dx = raw.X - anchor.X, dy = raw.Y - anchor.Y;
                     if (angle == 0)
@@ -535,6 +662,7 @@ public partial class AnnotateWindow : Window
                         dx = Math.Clamp(c0.X + dx, 0, pw) - c0.X; dy = Math.Clamp(c0.Y + dy, 0, ph) - c0.Y;
                     }
                     sel = new Rect(startSel.X + dx, startSel.Y + dy, startSel.Width, startSel.Height);
+                    if (startLasso != null) { lasso = startLasso.Select(q => new Point(q.X + dx, q.Y + dy)).ToList(); lassoGeo = null; }
                     break;
                 case SelMode.Resize:
                 {
@@ -590,7 +718,14 @@ public partial class AnnotateWindow : Window
         if (selMode != SelMode.None)
         {
             var m = selMode; selMode = SelMode.None; handle = -1;
-            if (sel.Width < 4 || sel.Height < 4) { sel = m == SelMode.New ? Rect.Empty : startSel; if (m != SelMode.New) angle = startAngle; }
+            if (m == SelMode.New && lasso != null && lasso.Count < 3) sel = Rect.Empty;
+            if (sel.Width < 4 || sel.Height < 4)
+            {
+                sel = m == SelMode.New ? Rect.Empty : startSel;
+                if (m != SelMode.New) angle = startAngle;
+                lasso = m == SelMode.New ? null : startLasso;
+            }
+            lassoGeo = null;
             // After the first selection, switch straight to drawing
             if (m == SelMode.New && HasSel && tool == "area") SelectTool(drawTool);
             LayoutSel();
@@ -878,9 +1013,12 @@ public partial class AnnotateWindow : Window
         {
             var vb = new VisualBrush(Ink) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(r.X, r.Y, r.Width, r.Height), Stretch = Stretch.Fill };
             // Rotated selection: the part of the bounding box outside the area stays transparent (PNG), black in JPEG
-            if (angle != 0) dc.PushClip(Poly(Corners(), r.X, r.Y));
+            // Freeform: the bounding box, transparent outside the shape
+            bool clip = angle != 0 || lasso != null;
+            if (lasso != null) dc.PushClip(LassoGeometry(lasso, r.X, r.Y));
+            else if (angle != 0) dc.PushClip(Poly(Corners(), r.X, r.Y));
             dc.DrawRectangle(vb, null, new Rect(0, 0, r.Width, r.Height));
-            if (angle != 0) dc.Pop();
+            if (clip) dc.Pop();
         }
         var rtb = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(dv);
@@ -892,14 +1030,8 @@ public partial class AnnotateWindow : Window
     public static void SaveImage(BitmapSource bmp, string path)
     {
         bool jpg = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg";
-        if (jpg && bmp.Format == PixelFormats.Pbgra32)
-        {
-            // JPEG has no transparency: paint transparent parts black explicitly
-            var dv = new DrawingVisual();
-            using (var dc = dv.RenderOpen()) { dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, bmp.PixelWidth, bmp.PixelHeight)); dc.DrawImage(bmp, new Rect(0, 0, bmp.PixelWidth, bmp.PixelHeight)); }
-            var flat = new RenderTargetBitmap(bmp.PixelWidth, bmp.PixelHeight, 96, 96, PixelFormats.Pbgra32); flat.Render(dv); flat.Freeze();
-            bmp = new FormatConvertedBitmap(flat, PixelFormats.Bgr24, null, 0);
-        }
+        // JPEG has no transparency: the parts outside a freeform / rotated selection become white (PNG keeps them transparent)
+        if (jpg && bmp.Format == PixelFormats.Pbgra32) bmp = new FormatConvertedBitmap(Flatten(bmp, Colors.White), PixelFormats.Bgr24, null, 0);
         BitmapEncoder enc = jpg ? new JpegBitmapEncoder { QualityLevel = 92 } : new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(bmp));
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
@@ -907,14 +1039,42 @@ public partial class AnnotateWindow : Window
         enc.Save(fs);
     }
 
+    /// <summary>The image drawn on a solid background (for formats and apps without transparency).</summary>
+    static BitmapSource Flatten(BitmapSource bmp, Color bg)
+    {
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen()) { dc.DrawRectangle(Solid(bg), null, new Rect(0, 0, bmp.PixelWidth, bmp.PixelHeight)); dc.DrawImage(bmp, new Rect(0, 0, bmp.PixelWidth, bmp.PixelHeight)); }
+        var flat = new RenderTargetBitmap(bmp.PixelWidth, bmp.PixelHeight, 96, 96, PixelFormats.Pbgra32); flat.Render(dv); flat.Freeze();
+        return flat;
+    }
+
+    /// <summary>Does the image have see-through pixels (outside a freeform or rotated selection)?</summary>
+    internal static bool HasTransparency(BitmapSource bmp)
+    {
+        if (!bmp.Format.Equals(PixelFormats.Pbgra32) && !bmp.Format.Equals(PixelFormats.Bgra32)) return false;
+        int w = bmp.PixelWidth, h = bmp.PixelHeight, stride = w * 4;
+        var row = new byte[stride];
+        for (int y = 0; y < h; y++)
+        {
+            bmp.CopyPixels(new Int32Rect(0, y, w, 1), row, stride, 0);
+            for (int i = 3; i < stride; i += 4) if (row[i] < 128) return true; // (blending can leave 254 here and there: not see-through)
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Copies the image: "PNG" keeps transparency (Office, browsers, editors use it); the plain bitmap for older apps
+    /// gets a white background instead of black where the image is transparent.
+    /// </summary>
     internal static bool CopyToClipboard(BitmapSource bmp)
     {
+        var plain = HasTransparency(bmp) ? Flatten(bmp, Colors.White) : bmp;
         for (int i = 0; i < 4; i++)
         {
             try
             {
                 var data = new DataObject();
-                data.SetImage(bmp);
+                data.SetImage(plain);
                 var ms = new MemoryStream();
                 var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp)); enc.Save(ms);
                 data.SetData("PNG", ms);
@@ -995,6 +1155,17 @@ public partial class AnnotateWindow : Window
         var m = Keyboard.Modifiers;
         bool ctrl = m.HasFlag(ModifierKeys.Control), shift = m.HasFlag(ModifierKeys.Shift);
         bool h = true;
+        // Before anything is selected: 1 / 2 / 3 = Area / Freeform / Full screen, F = full screen right away
+        if (!ctrl && !HasSel && selMode == SelMode.None && tool == "area")
+        {
+            string mk = e.Key switch { Key.D1 or Key.NumPad1 => "area", Key.D2 or Key.NumPad2 => "free", Key.D3 or Key.NumPad3 or Key.F => "full", _ => null };
+            if (mk != null)
+            {
+                SetShotMode(mk, true);
+                if (mk == "full") SelectScreen(null, shift);
+                e.Handled = true; base.OnPreviewKeyDown(e); return;
+            }
+        }
         switch (e.Key)
         {
             case Key.C when ctrl: CopyAndClose(); break;
