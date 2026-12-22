@@ -36,7 +36,7 @@ public sealed class ShotToast : Window
     Action updateNow, skipVersion;
     public static bool NoAutoHide;   // tests: keep it open for the picture
 
-    static readonly IBrush Paper = Overlay.Brush(0xFFFAF8F3), Ink = Overlay.Brush(0xFF22252B), Faint = Overlay.Brush(0xFF7D8089), Dark = Overlay.Brush(0xC0101216);
+    static readonly IBrush Paper = Overlay.Brush(0xFFFAF8F3), Ink = Overlay.Brush(0xFF22252B), Faint = Overlay.Brush(0xFF5F626B), Dark = Overlay.Brush(0xC0101216);
 
     ShotToast(Kind k, string titleText, string subText, Bitmap thumb, string badge, string path, Bitmap picture)
     {
@@ -69,11 +69,11 @@ public sealed class ShotToast : Window
             Kind.Error => Ui.Icon("\uE7BA", 16, "Rec"), Kind.Info => Ui.Icon("\uE946", 16, "Accent"), _ => null,
         };
         caption = Ui.Col(1, lead == null ? title : Ui.Row(9, lead, title)); caption.Margin = new Thickness(2, 10, 2, 0);
-        sub = new TextBlock { Text = subText ?? "", FontSize = 11.5, Foreground = Faint, TextWrapping = TextWrapping.Wrap, MaxHeight = 80, TextTrimming = TextTrimming.CharacterEllipsis };
+        sub = new TextBlock { Text = subText ?? "", FontSize = 12, Foreground = Faint, TextWrapping = TextWrapping.Wrap, MaxHeight = 80, TextTrimming = TextTrimming.CharacterEllipsis };
         if (k == Kind.Update)
         {
             sub.MaxHeight = double.PositiveInfinity; sub.Foreground = Ink; sub.FontSize = 12;
-            caption.Children.Add(new TextBlock { Text = Loc.T("update.whatsNew"), FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Faint, Margin = new Thickness(0, 8, 0, 2) });
+            caption.Children.Add(new TextBlock { Text = Loc.T("update.whatsNew"), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Faint, Margin = new Thickness(0, 8, 0, 2) });
             caption.Children.Add(new ScrollViewer { Content = sub, MaxHeight = 110 });
         }
         else if (!string.IsNullOrEmpty(subText)) caption.Children.Add(sub);
@@ -82,7 +82,7 @@ public sealed class ShotToast : Window
         timeBar = new Rectangle { Height = 2, Width = 300, Fill = Ui.Res("Accent"), Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, -4), RadiusX = 1, RadiusY = 1 };
         body.Children.Add(timeBar);
 
-        var close = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = flash != null ? Dark : Brushes.Transparent, Cursor = Overlay.Cursor(StandardCursorType.Hand), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 6, 0), Child = new GlyphIcon { Glyph = "\uE711", Size = 10, Brush = flash != null ? Brushes.White : Faint, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var close = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = flash != null ? Dark : Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 6, 0), Child = new GlyphIcon { Glyph = "\uE711", Size = 12, Brush = flash != null ? Brushes.White : Faint, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         ToolTip.SetTip(close, Loc.T("common.close"));
         close.PointerReleased += (_, e) => { e.Handled = true; Close(); };
         card = new Border
@@ -177,14 +177,7 @@ public sealed class ShotToast : Window
     {
         if (open.Count == 0) return;
         var d = MacNative.DisplayUnderMouse();
-        double right = d.Bounds.Right, bottom = d.Bounds.Bottom;
-        try
-        {
-            // points on a Mac; the working area leaves out the Dock
-            var s = open[0].Screens.All.FirstOrDefault(x => Math.Abs(x.Bounds.X - d.Bounds.X) < 2 && Math.Abs(x.Bounds.Y - d.Bounds.Y) < 2);
-            if (s != null && OperatingSystem.IsMacOS()) { right = s.WorkingArea.Right; bottom = s.WorkingArea.Bottom; }
-        }
-        catch { }
+        var area = MacNative.WorkingArea(open[0], d); double right = area.Right, bottom = area.Bottom;
         // the window has a transparent margin for the shadow (18 left/right, 14 top, 22 bottom)
         double y = bottom + 14;
         foreach (var t in open) { y -= t.Height; t.Position = new PixelPoint((int)(right - t.Width + 10), (int)y); y += 28; }
@@ -204,7 +197,7 @@ public sealed class ShotToast : Window
         if (!Allowed) return null;
         var px = bmp.PixelSize;
         string t = path == null ? Loc.T(copied ? "toast.shotCopied" : "annot.copyFailed") : Loc.T("toast.shotSaved");
-        string s = (path != null ? Path.GetFileName(path) + "  ·  " : "") + $"{px.Width} × {px.Height}" + (path != null && copied ? "\n" + Loc.T("annot.alsoCopied") : "");
+        string s = (path != null ? Path.GetFileName(path) + "\n" : "") + $"{px.Width}\u00A0×\u00A0{px.Height}" + (path != null && copied ? "  ·  " + Loc.T("annot.alsoCopied") : "");
         var thumb = bmp;
         if (px.Width > 640)
         {
@@ -236,7 +229,7 @@ public sealed class ShotToast : Window
         catch (Exception e) { Log.Write("Notification picture: " + e.Message); }
         var len = TimeSpan.FromSeconds(Math.Max(0, seconds));
         var kind = ext == ".png" ? Kind.Screenshot : video ? Kind.Video : Kind.Audio;
-        string sub = Path.GetFileName(path) + "  ·  " + Loc.F("toast.size", new FileInfo(path).Length / 1048576.0);
+        string sub = Path.GetFileName(path) + "\n" + Loc.F("toast.size", new FileInfo(path).Length / 1048576.0);
         return Present(new ShotToast(kind, Loc.T(kind == Kind.Audio ? "toast.audioSaved" : "toast.recSaved"), sub, thumb, ext == ".png" ? null : len.ToString(len.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss"), path, null));
     }
 

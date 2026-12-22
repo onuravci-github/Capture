@@ -28,6 +28,8 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <!-- the interface font (SIL Open Font License): without it Avalonia takes Helvetica on a Mac -->
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
   </ItemGroup>
 
   <!-- shared with Windows -->

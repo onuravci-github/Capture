@@ -35,6 +35,7 @@ of the display), `window` (id), `fps`, `kbps`, `cursor`, `mic`, `micId` (empty =
 - Coordinates are macOS' global points: origin at the top left of the main display.
 - `shot` files are raw BGRA, `width * 4` bytes per row, sRGB. The app deletes them.
 - The video is H.264 in a .mov with a constant frame rate (places can be missing on a slow Mac) and a key frame every second, at most 4096 pixels on a side and 4096 × 2304 pixels in all. The sound files are 16-bit PCM in .caf.
+- The pictures are 420v (8 bit, video range) all the way from the screen to the encoder, also when several displays are put together. The file is marked as BT.709.
 - `stop` also has `report`: `encoder`, `hardware`, `writeMs`, `writeMsWorst` (handing a picture over to AVAssetWriter), `busyTicks`,
   `busyMsWorst` (the encoder took no more pictures), `paintMs`, `paintMsWorst` (several displays in one picture, or a copy for the software encoder), `stallMs` (the longest
   time the writer itself did not run), `slots` = `written` + `skipped`, `repeated`, `longestGap` (slots), `origin` and per source `offered` = `shown` +

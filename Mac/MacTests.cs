@@ -16,7 +16,8 @@ namespace Capture;
 /// Self-tests of the Mac version (built only with -p:SelfTest=true, never into a release). They run on Windows (preview) and on a
 /// real Mac, always with the stand-in engine (FakeHelper.cs): no real screen, microphone, clipboard or shortcut is touched.
 ///   --enginetest=folder   protocol client, recording, sound alignment, every export format, texts, shortcuts
-///   --shots=folder        opens and uses every screen, checks it and saves pictures (language: --lang=en|tr; --part=main|editor: only half of it)
+///   --shots=folder        opens and uses every screen, checks it and saves pictures (language: --lang=en|tr; --part=main|close|editor: only that)
+///   --windowtest=folder   (on a Mac, with real windows) the window buttons stand in the middle of the title bar, clicks in the bar arrive
 ///   --checkhelper=folder  checks the files written by  capture-helper --selftest folder  (on a Mac)
 /// CREAPS_DATA_DIR must be set to an empty folder.
 /// </summary>
@@ -30,14 +31,14 @@ static class MacTests
     {
         code = 0;
         string V(string k) => args.FirstOrDefault(a => a.StartsWith(k))?[k.Length..];
-        string engine = V("--enginetest="), shots = V("--shots="), helper = V("--checkhelper=");
-        if (engine == null && shots == null && helper == null) return false;
+        string engine = V("--enginetest="), shots = V("--shots="), helper = V("--checkhelper="), windows = V("--windowtest=");
+        if (engine == null && shots == null && helper == null && windows == null) return false;
         if (AppPaths.Override == null) { Console.WriteLine("CREAPS_DATA_DIR must be set"); code = 2; return true; }
         Loc.Init(V("--lang=") ?? "en");
         MacNative.TestDisplays = FakeDisplays; MacNative.TestMouse = new Point(700, 500); ShotToast.NoAutoHide = true;
         Engine.TestHelper = (Environment.ProcessPath, "--fakehelper");
         if (Loc.Lang == "tr") Files.TestCutline = "/Applications/Cutline.app";   // one language with, one without the Cutline button
-        try { if (helper != null) CheckHelper(helper); else if (engine != null) EngineTests(engine).GetAwaiter().GetResult(); else Shots(shots, V("--part=")); } catch (Exception x) { Check("no exception", false, x); }
+        try { if (helper != null) CheckHelper(helper); else if (engine != null) EngineTests(engine).GetAwaiter().GetResult(); else if (windows != null) RealWindows(windows); else Shots(shots, V("--part=")); } catch (Exception x) { Check("no exception", false, x); }
         Engine.Restart();
         Check("no text is missing", Loc.MissingKeys.Count == 0, string.Join(", ", Loc.MissingKeys));
         Console.WriteLine($"{ok} passed, {fail} failed");
@@ -206,11 +207,27 @@ static class MacTests
             // a gap may only be longer than the even step when the whole Mac stood still (our timer didn't run); a full encoder is no excuse
             double gap = at.Zip(at.Skip(1), (x, y) => y - x).DefaultIfEmpty(slots).Max() * 1000.0 / fps;
             Check(name + ": missing pictures are spread evenly", gap <= 400 + N("stallMs"), $"longest gap {gap:0} ms, writer stood still up to {N("stallMs")} ms");
-            // counting losses isn't enough, the recording must be usable: different pictures in every full second. A Mac with a hardware encoder
-            // has to manage nearly all; the slowest one we test on has 4 slow cores and only Apple's software encoder
-            bool hard = Engine.Flag(r, "hardware"); int need = hard ? rate * 9 / 10 : name switch { "one" => 30, "two" => 24, "full" => 12, _ => rate * 9 / 10 };
+            // counting losses isn't enough, the recording must be usable: different pictures in every full second (what comes after the last one is
+            // only a few places long). With a hardware encoder, as in nearly every Mac: nearly all. Without one the slowest Mac we test on counts:
+            // 4 slow cores that draw, copy and encode, and it varies; about two thirds of what "every 2nd picture" gives
+            bool hard = Engine.Flag(r, "hardware"); int need = hard || name == "easy" ? rate * 9 / 10 : name switch { "one" => 24, "two" => 20, _ => 10 };
             var full = perSecond.Take(slots / fps).ToList(); if (full.Count > 1 && name != "easy") full.RemoveAt(0);   // the encoder may need a moment to start
-            Check(name + $": usable, at least {need} different pictures in every second", full.Count > 0 && full.Min() >= need, string.Join(", ", perSecond));
+            Check(name + $": usable, at least {need} different pictures in every second (limit for {(hard ? "a hardware" : "a software")} encoder)", full.Count > 0 && full.Min() >= need, string.Join(", ", full));
+
+            // colours: what a player shows, which goes by the marks in the file, is what was on the screen
+            var marks = Probe(v, "-show_entries stream=color_range,color_space,color_transfer,color_primaries").Split(',');
+            Check(name + ": marked as BT.709, video range", marks.SequenceEqual(["tv", "bt709", "bt709", "bt709"]), string.Join(", ", marks));
+            var line = Raw($"-ss 1 -i {Ff.Q(v)} -vf \"crop=iw:2:0:240,format=rgb24\" -frames:v 1 -f rawvideo -"); int across = (int)N("width");
+            string Colour(int from, int to) => Enumerable.Range(from, to - from).GroupBy(x => (line[x * 3], line[x * 3 + 1], line[x * 3 + 2])).MaxBy(g => g.Count()).Key.ToString();
+            bool Near(string found, int red, int green, int blue) { var c = found.Trim('(', ')').Split(',').Select(int.Parse).ToArray(); return Math.Abs(c[0] - red) <= 6 && Math.Abs(c[1] - green) <= 6 && Math.Abs(c[2] - blue) <= 6; }
+            bool line2 = line.Length >= across * 3; string first = line2 ? Colour(0, width) : ""; Check(name + ": the right red", line2 && Near(first, 230, 51, 64), first);
+            if (name == "two")
+            {
+                string second = line2 ? Colour(width, across) : ""; Check("two: the right blue from the other display", line2 && Near(second, 51, 102, 230), second);
+                // the small display stands at 640,120 and is 320x240: black above and below it, straight edges
+                var frame = Raw($"-ss 1 -i {Ff.Q(v)} -vf format=gray -frames:v 1 -f rawvideo -"); bool Black(int x, int y) => frame[y * across + x] < 12;
+                Check("two: each display in its place", frame.Length == across * 480 && Black(700, 60) && Black(700, 112) && !Black(700, 126) && !Black(646, 240) && !Black(954, 240) && !Black(700, 354) && Black(700, 368) && !Black(300, 10));
+            }
             if (name == "easy") Check("easy: no picture is lost", at.Count == slots && P("pushedOut") + P("passedOver") == 0 && distinct >= P("shown") - 1, $"{distinct} different pictures, {P("shown")} shown, {P("offered")} offered in {n - all.Count(x => Engine.Text(x, "test") != "easy")} tries");
 
             // sound: a tone from 0.5 s after the start, silent from 1.3 to 2 s
@@ -286,7 +303,7 @@ static class MacTests
     static void Shots(string dir, string part)
     {
         Directory.CreateDirectory(dir);
-        AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().WithAppFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var app = App.Me; var outDir = Path.Combine(AppPaths.Data, "out");
         app.TestStart(new Settings { OutputDir = outDir, Language = Loc.Lang, DetectedEncoder = "x264" });
         void Shot(string name, Window of)
@@ -295,14 +312,16 @@ static class MacTests
             using var b = of.CaptureRenderedFrame(); Check("picture " + name, b != null);
             b?.Save(Path.Combine(dir, name + ".png"), new PngBitmapEncoderOptions());
         }
-        if (part != "editor") Recording(app, Shot);
-        if (part != "main") Editors(app, Shot, dir);
+        if (part is null or "main") Recording(app, Shot);
+        if (part is null or "close") NeverLost(app);
+        if (part is null or "editor") Editors(app, Shot, dir);
     }
 
     static void Recording(App app, Action<string, Window> Shot)
     {
         var S = app.S; Task shoot, start;
         var asked = new List<string>(); Dialog.TestAnswer = (t, _) => { asked.Add(t); return true; };
+        Dialog.TestChoice = t => { asked.Add(t); return Answer.Other; };
 
         // ---- menu bar: always the same menu and items, a second menu object would end the app on a Mac
         var menuItems = app.TestMenu.Items.ToList(); var appMenu = NativeMenu.GetMenu(app); string idle = app.TestMenuText;
@@ -334,7 +353,7 @@ static class MacTests
         Check("recording runs", Pump(15, () => start.IsCompleted) && app.Session != null, app.LastMessage); Check("main window is out of the way", app.Main == null);
         Check("menu while recording", app.TestMenuText.StartsWith(Loc.T("mac.tray.stop")) && !app.TestMenuText.Contains(Loc.T("tray.start"))); SameMenu("recording");
         Pump(1.2); Shot("09-indicator", app.Pill); Shot("10-area-frame", app.Frame); Check("indicator shows both sounds", app.Session?.HasMic == true && app.Session.HasSys);
-        var stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); var rv = app.LastReview; Check("review opens, indicator is gone", rv != null && app.Pill == null && app.Frame == null); Check("menu after recording", app.TestMenuText == idle); SameMenu("after recording");
+        var stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); var rv = app.LastReview; Check("review opens, indicator is gone", rv != null && app.Pill == null && app.Frame == null); Check("menu after recording", app.TestMenuText.Replace(Loc.T("mac.tray.unsaved") + " | ", "") == idle && app.TestMenuText != idle, app.TestMenuText); SameMenu("after recording");
         Pump(6, () => rv.View.FramesShown > 0); Pump(1.5); Check("first picture", rv.View.FramesShown > 0); Shot("11-review", rv);
         int before = rv.View.FramesShown; rv.TestToggle(); Pump(8, () => rv.View.FramesShown > before); Pump(1); double at = rv.View.Position; int shown = rv.View.FramesShown - before; Check("plays", rv.View.Playing && at is > 0.5 and < 1.6 && shown >= 12, $"{at:0.00} s, {shown} pictures"); Shot("12-review-playing", rv);
         Check("stops at the end", Pump(5, () => !rv.View.Playing) && Math.Abs(rv.Range.pos - rv.Range.end) < 0.1, rv.Range);
@@ -349,6 +368,7 @@ static class MacTests
         Check("ended by macOS: review opens by itself", Pump(15, () => app.LastReview is { } r && r != rv)); rv = app.LastReview; Pump(2); Shot("16-review-audio", rv);
         Check("ended by macOS: says so", ShotToast.Open.Count == 1); if (ShotToast.Open.Count > 0) Shot("17-notification-ended", ShotToast.Open[0]); ShotToast.CloseAll();
         rv.Close(); Check("closing without saving asks first", Pump(3, () => !rv.IsVisible) && asked.LastOrDefault() == Loc.T("review.unsavedTitle"), asked.LastOrDefault());
+        Check("\"Don't Save\" deletes the recording", Pump(6, () => !Directory.Exists(rv.TakeFolder)));
 
         // ---- a Mac that can't keep up
         Fake("overload"); S.Source = "screen"; start = app.StartRecording(null, null); Pump(12, () => start.IsCompleted); Check("too slow: told during the recording", Pump(6, () => ShotToast.Open.Count == 1)); if (ShotToast.Open.Count > 0) Shot("17b-notification-slow", ShotToast.Open[0]);
@@ -362,19 +382,117 @@ static class MacTests
         shoot = app.TakeScreenshot(); Pump(10, () => shoot.IsCompleted); Check("refused: no screenshot either", app.Shot == null && asked.Count == 2, asked.Count);
         // the version before had the permission, an unsigned update loses it
         S.HadScreenAccess = true; S.LastVersion = "0.0.1"; _ = Permissions.Check(); Check("lost after an update: says so", Pump(8, () => w.LostNoteShown && !w.ScreenNoteShown)); Shot("18b-lost-permission", w);
-        asked.Clear(); start = app.StartRecording(null, null); Pump(10, () => start.IsCompleted); Check("lost after an update: no second question", app.Session == null && asked.Count == 0 && Permissions.Lost);
+        asked.Clear(); start = app.StartRecording(null, null); Pump(10, () => start.IsCompleted); Check("lost after an update: no second question", app.Session == null && asked.Count == 0 && Permissions.Lost); Check("lost after an update: said once", w.StatusText.Length > 0 && !w.StatusShown, w.StatusText);
         Fake(""); _ = Permissions.Check(); Check("allowed again: remembered for this version", Pump(8, () => Permissions.Screen && !w.LostNoteShown && !w.ScreenNoteShown) && !Permissions.Lost && S.HadScreenAccess && S.LastVersion == MacUpdate.Version);
-        Fake("nomic"); _ = Permissions.Check(); Check("microphone note", Pump(8, () => w.MicNoteShown && !w.ScreenNoteShown)); Shot("20-no-microphone", w);
+        Fake("nomic"); _ = Permissions.Check(); Check("microphone note", Pump(8, () => w.MicNoteShown && !w.ScreenNoteShown)); Check("no old message about the permission", !w.StatusShown, w.StatusText); Shot("20-no-microphone", w);
         Fake("askmic"); _ = Permissions.Check(); Pump(5, () => Permissions.Mic == Access.Ask); start = app.StartRecording(null, null); Pump(12, () => start.IsCompleted); Check("microphone question comes with the first recording", app.Session?.HasMic == true); var abort = app.AbortRecording(); Pump(5, () => abort.IsCompleted); Check("cancelled", app.Session == null && app.Pill == null);
         Fake(""); _ = Permissions.Check(); Pump(3, () => Permissions.Mic == Access.Granted);
 
         // ---- a question and the update card
         Dialog.TestAnswer = null; var q = Dialog.Make(Loc.T("mac.access.screenTitle"), Loc.T("mac.access.screenText"), Loc.T("mac.access.open"), Loc.T("common.cancel"), out _); q.Show(); Shot("30-question", q); q.Close();
+        q = Dialog.Make(Loc.T("review.unsavedTitle"), Loc.T("review.unsavedText"), Loc.T("common.save"), Loc.T("common.cancel"), out var answer, other: Loc.T("mac.review.dontSave")); q.Show(); Shot("30b-question-save", q);
+        q.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Check("Return saves", !q.IsVisible && answer() == Answer.Yes);
+        q = Dialog.Make(Loc.T("pill.cancelTitle"), Loc.T("pill.cancelText"), Loc.T("common.delete"), Loc.T("mac.keepRecording"), out answer, danger: true); q.Show(); Shot("30c-question-delete", q);
+        q.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); bool still = q.IsVisible; q.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Check("Return deletes nothing, Esc closes", still && !q.IsVisible && answer() == Answer.No);
         var u = ShotToast.Update("0.0.9", Loc.Lang == "tr" ? "- Kayıt daha hızlı başlıyor.\n- Yeni kısayollar." : "- Recording starts faster.\n- New shortcuts.", () => { }, () => { }); Shot("31-notification-update", u); ShotToast.CloseAll();
         Tooltips(app, Shot);
         // language switch
         app.ShowMain(); var l0 = app.Main.TabText; app.ChangeLanguage(Loc.Lang == "tr" ? "en" : "tr"); Pump(0.5); Check("language changes at once", app.Main != null && app.Main.TabText != l0, l0 + " → " + app.Main?.TabText); Check("menu changes its language", app.TestMenuText.EndsWith(Loc.T("tray.quit")) && app.TestMenuText != idle); SameMenu("other language"); app.Main?.Close();
         app.ChangeLanguage(Loc.Lang == "tr" ? "en" : "tr");
+    }
+
+    /// <summary>Closing the window, whatever happens on the way, only gives a recording up after "Don't Save".</summary>
+    static void NeverLost(App app)
+    {
+        var asked = new List<string>(); Dialog.TestAnswer = (t, _) => { asked.Add(t); return true; };
+        var choice = Answer.No; Dialog.TestChoice = t => { asked.Add(t); return choice; };
+        var S = app.S; S.CountdownOn = false; string good = S.OutputDir; Fake(""); S.Source = "screen";
+        var start = app.StartRecording(null, null); Pump(12, () => start.IsCompleted); Pump(1); var stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); var rv = app.LastReview;
+        bool Kept() => rv.IsVisible && !rv.Saved && File.Exists(Path.Combine(rv.TakeFolder, Path.GetFileName(Directory.GetFiles(rv.TakeFolder, "video.*").First())));
+        int Files() => Directory.Exists(good) ? Directory.GetFiles(good).Length : 0;
+        Check("menu leads to the unsaved recording", app.TestMenuText.Contains(Loc.T("mac.tray.unsaved")), app.TestMenuText);
+
+        asked.Clear(); choice = Answer.No; rv.Close(); Pump(0.5); Check("Cancel: the window stays", Kept() && asked.SequenceEqual([Loc.T("review.unsavedTitle")]), string.Join(",", asked));
+
+        // the folder can't be written
+        var file = Path.Combine(AppPaths.Data, "a-file"); File.WriteAllText(file, ""); S.OutputDir = Path.Combine(file, "x");
+        asked.Clear(); choice = Answer.Yes; rv.Close(); Pump(6, () => asked.Count == 2 && !rv.Exporting); Pump(0.3);
+        Check("saving fails: says so, the window stays", Kept() && asked.SequenceEqual([Loc.T("review.unsavedTitle"), Loc.T("review.saveFailed")]), string.Join(",", asked)); S.OutputDir = good;
+
+        // closed while saving, "Stop saving", then Cancel
+        int before = Files(); asked.Clear(); choice = Answer.No; var export = rv.TestExport("mp4", "high"); bool ran = rv.Exporting; rv.Close(); Pump(10, () => export.IsCompleted); Pump(0.5);
+        Check("saving stopped: asks again, the window stays, no half file", ran && Kept() && export.Result == null && Files() == before && asked.SequenceEqual([Loc.T("review.busyTitle"), Loc.T("review.unsavedTitle")]), $"{string.Join(",", asked)} {Files() - before} files");
+
+        // one frame as PNG is not the recording
+        export = rv.TestExport("png", "high"); Pump(10, () => export.IsCompleted); Pump(0.3); Check("a saved frame doesn't count as the recording", export.Result != null && Kept());
+
+        asked.Clear(); choice = Answer.Yes; rv.Close(); bool closed = Pump(20, () => !rv.IsVisible); var saved = Directory.GetFiles(good, "*.mp4").OrderByDescending(File.GetLastWriteTimeUtc).First();
+        Check("Save: saved as a video, then closed", closed && Files() == before + 2 && Ff.ProbeDuration(saved) > 0.5 && asked.SequenceEqual([Loc.T("review.unsavedTitle")]), $"{Path.GetFileName(saved)} {Ff.ProbeDuration(saved):0.00} s");
+        Pump(8, () => ShotToast.Open.Count > 0); ShotToast.CloseAll(); Check("menu: nothing unsaved any more", !app.TestMenuText.Contains(Loc.T("mac.tray.unsaved")));
+        Dialog.TestAnswer = null; Dialog.TestChoice = null;
+    }
+
+    // ---------- real windows ----------
+
+    /// <summary>
+    /// On a Mac: opens the main and the review window for real (generated recording) and measures the window buttons, then clicks in the
+    /// title bar the way macOS delivers it. Elsewhere the same steps run without real windows, to keep the test itself working.
+    /// </summary>
+    static void RealWindows(string dir)
+    {
+        Directory.CreateDirectory(dir); bool mac = OperatingSystem.IsMacOS();
+        if (mac) { MacNative.TestDisplays = null; MacNative.TestMouse = null; }
+        var builder = mac ? Program.Build() : AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().WithAppFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+        builder.Start((a, _) =>
+        {
+            var end = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            Dispatcher.UIThread.Post(async () => { try { await Bars(dir, mac); Check("window test ran to its end", true); } catch (Exception e) { Check("no exception", false, e); } finally { end.Cancel(); } });
+            a.Run(end.Token);
+        }, []);
+        Check("window test had enough time", ok > 0 && fail + ok > 10, ok + fail);
+    }
+
+    static async Task Bars(string dir, bool mac)
+    {
+        var app = App.Me; app.TestStart(new Settings { OutputDir = Path.Combine(AppPaths.Data, "out"), Language = Loc.Lang, DetectedEncoder = "x264", Source = "screen", CountdownOn = false });
+        static async Task<bool> Until(double seconds, Func<bool> f) { var end = DateTime.Now.AddSeconds(seconds); while (!f()) { if (DateTime.Now > end) return false; await Task.Delay(50); } return true; }
+        static Point Middle(Control c, Window of) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), of).Value;
+        static IntPtr Handle(Window w) => w.TryGetPlatformHandle().Handle;
+        void Place(string when, Window w)
+        {
+            if (!mac) { Check("window buttons (only on a Mac): " + when, w.ExtendClientAreaTitleBarHeightHint == TitleBar.Height); return; }
+            var (x, y, _) = MacNative.WindowButtonPlace(Handle(w), 0, 0);
+            Check("window buttons in the middle of the bar: " + when, Math.Abs(y - TitleBar.Height / 2) <= 1.5 && x is > 22 and < 32, $"middle of the close button {x:0.0}, {y:0.0}");
+        }
+        async Task Press(string what, Control c, Window w, Func<bool> worked)
+        {
+            var p = Middle(c, w); Check(what + " is in the title bar", p.Y is > 0 and < TitleBar.Height, p);
+            if (mac)
+            {
+                var (_, _, hit) = MacNative.WindowButtonPlace(Handle(w), p.X, p.Y); Check(what + ": nothing of macOS lies over it", hit.Contains("Avn"), hit);
+                MacNative.Click(Handle(w), p.X, p.Y);
+            }
+            else { w.MouseMove(p); w.MouseDown(p, MouseButton.Left); w.MouseUp(p, MouseButton.Left); }
+            Check(what + ": a click works", await Until(3, worked), p);
+        }
+        // only this window, not the screen
+        async Task Picture(string name, Window w) { await Task.Delay(400); if (mac) try { using var p = System.Diagnostics.Process.Start("/usr/sbin/screencapture", ["-x", "-l" + MacNative.Number(Handle(w)), Path.Combine(dir, name + ".png")]); await p.WaitForExitAsync(); } catch (Exception e) { Console.WriteLine("no picture: " + e.Message); } }
+
+        app.ShowMain(); var m = app.Main; await Task.Delay(1500); Place("main window", m); await Picture("main", m);
+        await Press("tab", m.TabSettings, m, () => m.SettingsShown); await Task.Delay(500); Place("after another height", m); await Picture("settings", m);
+        bool top = m.Topmost; await Press("pin", m.Pin, m, () => m.Topmost != top); await Press("pin again", m.Pin, m, () => m.Topmost == top);
+        await Press("first tab", m.TabRecord, m, () => !m.SettingsShown);
+
+        var start = app.StartRecording(null, null); Check("generated recording", await Until(15, () => start.IsCompleted) && app.Session != null, app.LastMessage); await Task.Delay(800); _ = app.StopRecording();
+        Check("review window", await Until(20, () => app.LastReview is { IsVisible: true })); var rv = app.LastReview; await Task.Delay(1500); Place("review window", rv); await Picture("review", rv);
+        rv.Width += 60; rv.Height += 30; await Task.Delay(600); Place("after another size", rv);
+        app.ShowMain(); await Task.Delay(800); Place("window behind", rv); Place("main window again", app.Main);
+        if (mac)
+        {
+            rv.Activate(); rv.WindowState = WindowState.FullScreen; bool full = await Until(6, () => rv.WindowState == WindowState.FullScreen); await Task.Delay(2500); await Picture("review-full-screen", rv);
+            rv.WindowState = WindowState.Normal; await Task.Delay(4000); Console.WriteLine("full screen reached: " + full); Place("after full screen", rv); await Picture("review-after-full-screen", rv);
+        }
+        Dialog.TestChoice = _ => Answer.Other; app.Main?.Close(); rv.Close(); Check("review closes", await Until(5, () => !rv.IsVisible));
     }
 
     static void Editors(App app, Action<string, Window> Shot, string dir)

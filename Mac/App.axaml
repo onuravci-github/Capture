@@ -1,4 +1,4 @@
-<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:Capture"
              x:Class="Capture.App" RequestedThemeVariant="Dark" Name="Capture">
   <Application.Resources>
     <!-- the same palette as the Windows version (App.xaml) -->
@@ -10,7 +10,7 @@
     <SolidColorBrush x:Key="Line" Color="#252931"/>
     <SolidColorBrush x:Key="Text" Color="#E7E9EE"/>
     <SolidColorBrush x:Key="TextDim" Color="#8C93A0"/>
-    <SolidColorBrush x:Key="TextFaint" Color="#5D6470"/>
+    <SolidColorBrush x:Key="TextFaint" Color="#7F8794"/>
     <SolidColorBrush x:Key="Accent" Color="#7B6CFF"/>
     <SolidColorBrush x:Key="AccentHover" Color="#9084FF"/>
     <SolidColorBrush x:Key="AccentSoft" Color="#2A2552"/>
@@ -18,6 +18,66 @@
     <SolidColorBrush x:Key="Danger" Color="#FF5C6C"/>
     <SolidColorBrush x:Key="Music" Color="#3DDC97"/>
     <SolidColorBrush x:Key="Rec" Color="#FF4D5E"/>
+
+    <!-- switches: filled, no outline -->
+    <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#333844"/>
+    <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#3D4350"/>
+    <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#3D4350"/>
+    <SolidColorBrush x:Key="ToggleSwitchFillOffDisabled" Color="#282C35"/>
+    <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="Transparent"/>
+    <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="ToggleSwitchStrokeOffPressed" Color="Transparent"/>
+    <SolidColorBrush x:Key="ToggleSwitchStrokeOffDisabled" Color="Transparent"/>
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="White"/>
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="White"/>
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPressed" Color="White"/>
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOffDisabled" Color="#8C93A0"/>
+    <!-- a slider needs no 50 points of height -->
+    <GridLength x:Key="SliderPreContentMargin">6</GridLength>
+    <GridLength x:Key="SliderPostContentMargin">6</GridLength>
+
+    <!-- scroll bars: a rounded thumb, no arrow buttons, no visible track -->
+    <ControlTheme x:Key="ScrollThumb" TargetType="Thumb">
+      <Setter Property="Template"><ControlTemplate><Border Name="b" CornerRadius="4" Background="#3A3F4A" Margin="1"/></ControlTemplate></Setter>
+      <Style Selector="^:pointerover /template/ Border#b"><Setter Property="Background" Value="#525967"/></Style>
+      <Style Selector="^:pressed /template/ Border#b"><Setter Property="Background" Value="{StaticResource Accent}"/></Style>
+    </ControlTheme>
+    <ControlTheme x:Key="ScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><ControlTemplate><Border Background="Transparent"/></ControlTemplate></Setter>
+    </ControlTheme>
+    <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="AllowAutoHide" Value="False"/>
+      <Style Selector="^:vertical">
+        <Setter Property="Width" Value="10"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Grid Background="{TemplateBinding Background}">
+              <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}" DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}" Orientation="Vertical" IsDirectionReversed="True">
+                <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}"/></Track.DecreaseButton>
+                <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}"/></Track.IncreaseButton>
+                <Thumb Theme="{StaticResource ScrollThumb}" MinHeight="24"/>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter>
+      </Style>
+      <Style Selector="^:horizontal">
+        <Setter Property="Height" Value="10"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Grid Background="{TemplateBinding Background}">
+              <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}" DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}" Orientation="Horizontal">
+                <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPage}"/></Track.DecreaseButton>
+                <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPage}"/></Track.IncreaseButton>
+                <Thumb Theme="{StaticResource ScrollThumb}" MinWidth="24"/>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter>
+      </Style>
+    </ControlTheme>
   </Application.Resources>
 
   <Application.Styles>
@@ -28,6 +88,8 @@
     </FluentTheme>
 
     <Style Selector="Window"><Setter Property="Background" Value="{StaticResource Bg0}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource Text}"/></Style>
+    <!-- room for the dots of Ö, Ü and İ -->
+    <Style Selector=":is(TextBlock)"><Setter Property="LineHeight" Value="{Binding $self.FontSize, Converter={x:Static c:LineRoom.I}}"/></Style>
     <Style Selector="ToolTip"><Setter Property="Background" Value="{StaticResource Bg3}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource Bg4}"/><Setter Property="MaxWidth" Value="420"/><Setter Property="FontSize" Value="12"/></Style>
 
     <!-- buttons -->
@@ -40,7 +102,6 @@
       <Setter Property="Padding" Value="12,0"/>
       <Setter Property="Height" Value="32"/>
       <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -65,22 +126,29 @@
     <Style Selector="ToggleButton">
       <Setter Property="Background" Value="{StaticResource Bg1}"/><Setter Property="Foreground" Value="{StaticResource TextDim}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/>
       <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="15"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="12,0"/><Setter Property="Margin" Value="0,0,6,0"/>
-      <Setter Property="FontSize" Value="12.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="FontSize" Value="13"/><Setter Property="Focusable" Value="False"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
     </Style>
     <Style Selector="ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource Bg3}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/></Style>
     <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource AccentSoft}"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/></Style>
     <Style Selector="ToggleButton:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource AccentSoft}"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource AccentHover}"/></Style>
-    <Style Selector="ToggleButton.tab"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Height" Value="28"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
+    <Style Selector="ToggleButton.tab"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Height" Value="34"/><Setter Property="MinWidth" Value="88"/><Setter Property="FontSize" Value="14"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
+    <Style Selector="ToggleButton.tab:checked"><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="ToggleButton.tab:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource Bg3}"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
 
     <!-- the source cards on the main window -->
-    <Style Selector="ToggleButton.card"><Setter Property="CornerRadius" Value="10"/><Setter Property="Height" Value="58"/><Setter Property="Margin" Value="3,0"/><Setter Property="Padding" Value="2,0"/><Setter Property="FontSize" Value="11"/><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
+    <Style Selector="ToggleButton.card"><Setter Property="CornerRadius" Value="10"/><Setter Property="Height" Value="62"/><Setter Property="Margin" Value="3,0"/><Setter Property="Padding" Value="2,0"/><Setter Property="FontSize" Value="12"/><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
     <!-- 30 / 60 -->
     <Style Selector="ToggleButton.chip"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Height" Value="28"/><Setter Property="Width" Value="44"/><Setter Property="Padding" Value="0"/></Style>
     <!-- drawing tools and capture modes of the screenshot editor -->
     <Style Selector="ToggleButton.tool"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Width" Value="34"/><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="1,0"/></Style>
     <Style Selector="ToggleButton.mode"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="CornerRadius" Value="15"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="9,0,12,0"/><Setter Property="Margin" Value="1,0"/></Style>
-    <Style Selector="ToggleButton.pin"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Width" Value="34"/><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/></Style>
+    <Style Selector="ToggleButton.pin"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/></Style>
+    <!-- pressed: after the hover styles, so that they win -->
+    <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#6A5BEB"/><Setter Property="BorderBrush" Value="#6A5BEB"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#E54354"/><Setter Property="BorderBrush" Value="#E54354"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.ghost:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="Transparent"/></Style>
+    <Style Selector="ToggleButton:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource Bg4}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Foreground" Value="{StaticResource Text}"/></Style>
+    <Style Selector="ToggleButton:checked:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#342E66"/><Setter Property="BorderBrush" Value="{StaticResource AccentHover}"/><Setter Property="Foreground" Value="White"/></Style>
     <Style Selector="ToggleButton:disabled"><Setter Property="Opacity" Value="0.4"/></Style>
 
     <Style Selector="Button.record"><Setter Property="Background" Value="{StaticResource Rec}"/><Setter Property="BorderBrush" Value="{StaticResource Rec}"/><Setter Property="Foreground" Value="White"/><Setter Property="Height" Value="48"/><Setter Property="CornerRadius" Value="10"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
@@ -90,22 +158,37 @@
     <Style Selector="Button.shot"><Setter Property="Background" Value="{StaticResource Bg3}"/><Setter Property="Width" Value="56"/><Setter Property="Height" Value="48"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="0"/></Style>
     <Style Selector="Button.shot:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource Bg4}"/></Style>
 
+    <Style Selector="Button.shot:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#3D4350"/><Setter Property="BorderBrush" Value="#3D4350"/><Setter Property="Foreground" Value="{StaticResource Text}"/></Style>
+    <!-- stop on the recording indicator -->
+    <Style Selector="Button.stop"><Setter Property="Background" Value="#33FF4D5E"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Width" Value="36"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="0"/></Style>
+    <Style Selector="Button.stop:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#59FF4D5E"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.stop:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#80FF4D5E"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.stop:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#33FF4D5E"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="White"/></Style>
+
     <!-- the paper card of a notification -->
     <Style Selector="Button.paper"><Setter Property="Background" Value="#ECE8DF"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#22252B"/><Setter Property="Height" Value="28"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="11,0"/></Style>
     <Style Selector="Button.paper:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#E0DACD"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#22252B"/></Style>
     <Style Selector="Button.paperaccent"><Setter Property="Background" Value="{StaticResource Accent}"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Height" Value="28"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="11,0"/></Style>
     <Style Selector="Button.paperaccent:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource AccentHover}"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="White"/></Style>
 
-    <Style Selector="ComboBox"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="CornerRadius" Value="6"/><Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0,0,0"/><Setter Property="FontSize" Value="12.5"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style Selector="Button.paper:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#D5CEC0"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#22252B"/></Style>
+    <Style Selector="Button.paperaccent:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#6A5BEB"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="White"/></Style>
+
+    <Style Selector="ComboBox"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="CornerRadius" Value="6"/><Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0,0,0"/><Setter Property="FontSize" Value="13"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
     <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="Background" Value="{StaticResource Bg3}"/><Setter Property="BorderBrush" Value="{StaticResource Bg4}"/></Style>
     <Style Selector="ComboBox:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
-    <Style Selector="ComboBoxItem"><Setter Property="FontSize" Value="12.5"/><Setter Property="Padding" Value="10,6"/></Style>
-    <Style Selector="TextBox"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="CornerRadius" Value="6"/><Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="12.5"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style Selector="ComboBoxItem"><Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="10,6"/></Style>
+    <Style Selector="TextBox"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="CornerRadius" Value="6"/><Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="13"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <!-- never the theme's black box with a white frame -->
+    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="BorderBrush" Value="{StaticResource Bg4}"/></Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{StaticResource Bg2}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/><Setter Property="BorderThickness" Value="1"/></Style>
     <Style Selector="TextBox.type"><Setter Property="Height" Value="NaN"/><Setter Property="Padding" Value="4,2"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/></Style>
     <Style Selector="TextBox.type /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/></Style>
     <Style Selector="TextBox.type:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/></Style>
     <Style Selector="TextBox.type:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/></Style>
     <Style Selector="ToggleSwitch"><Setter Property="MinWidth" Value="0"/><Setter Property="OnContent" Value=""/><Setter Property="OffContent" Value=""/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/></Style>
+    <Style Selector="ToggleSwitch /template/ Ellipse#SwitchKnobOff"><Setter Property="Width" Value="16"/><Setter Property="Height" Value="16"/></Style>
+    <Style Selector="ToggleSwitch /template/ Ellipse#SwitchKnobOn"><Setter Property="Width" Value="16"/><Setter Property="Height" Value="16"/></Style>
     <Style Selector="Slider"><Setter Property="Focusable" Value="False"/></Style>
 
     <Style Selector="ProgressBar"><Setter Property="MinHeight" Value="6"/><Setter Property="Height" Value="6"/><Setter Property="CornerRadius" Value="3"/><Setter Property="Background" Value="{StaticResource Bg3}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Style>

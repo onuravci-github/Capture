@@ -264,7 +264,7 @@ sealed class AnnotateWindow : Window
         for (int i = 0; i < Palette.Length; i++)
         {
             int idx = i; var c = Palette[i];
-            var b = new ToggleButton { Tag = c, Width = 22, Height = 22, Padding = default, Margin = new Thickness(1, 0), CornerRadius = new CornerRadius(11), Classes = { "tool" }, Content = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(c), BorderBrush = Overlay.Brush(0x40FFFFFF), BorderThickness = new Thickness(1) } };
+            var b = new ToggleButton { Tag = c, Width = 28, Height = 28, Padding = default, Margin = default, CornerRadius = new CornerRadius(14), Classes = { "tool" }, Content = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(c), BorderBrush = Overlay.Brush(0x40FFFFFF), BorderThickness = new Thickness(1) } };
             ToolTip.SetTip(b, Loc.F("annot.color", i + 1));
             b.Click += (_, _) => PickColor(idx);
             swatches.Add(b); row.Children.Add(b);

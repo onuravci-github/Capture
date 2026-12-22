@@ -41,10 +41,10 @@ sealed class RegionSelector : Window
         sizeTag = new Border { Background = Overlay.Brush(0xE615171C), CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 3), Child = sizeText, IsHitTestVisible = false };
         var help = Ui.Text(Loc.T("region.hint"), 13, wrap: true); help.Foreground = Brushes.White; help.MaxWidth = Math.Max(300, d.Bounds.Width - 120); help.TextAlignment = TextAlignment.Center;
         hint = new Border { Background = Overlay.Brush(0xEE15171C), BorderBrush = Overlay.Brush(0x30FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10), Child = help, IsHitTestVisible = false };
-        var ok = Ui.Button(null, "✓  " + Loc.T("region.use"), Confirm, "accent"); var no = Ui.Button(null, Loc.T("common.cancel"), Cancel);
+        var ok = Ui.Button(null, Loc.T("region.use"), Confirm, "accent"); var no = Ui.Button(null, Loc.T("common.cancel"), Cancel);
         var full = Ui.Button(null, Loc.T("region.full"), () => { sel = new Rect(display.Bounds.Size); Refresh(); }, tip: Loc.T("region.fullTip"));
-        foreach (var b in new[] { ok, no, full }) b.Height = 30;
-        toolbar = new Border { Background = Overlay.Brush(0xF215171C), BorderBrush = Overlay.Brush(0x30FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(5), Cursor = Cursor.Default, Child = Ui.Row(6, full, ok, no) };
+        foreach (var b in new[] { ok, no, full }) b.Height = 32;
+        toolbar = new Border { Background = Overlay.Brush(0xF215171C), BorderBrush = Overlay.Brush(0x30FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(5), Cursor = Cursor.Default, Child = Ui.Row(6, full, no, ok) };
         canvas.Children.Add(sizeTag); canvas.Children.Add(hint); canvas.Children.Add(toolbar);
         Content = canvas;
         if (initial is { } r && d.Bounds.Contains(r)) sel = r.Translate(new Vector(-d.Bounds.X, -d.Bounds.Y));

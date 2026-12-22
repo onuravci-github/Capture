@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Media;
 
 namespace Capture;
 
@@ -21,5 +22,8 @@ static class Program
     }
 
     /// <summary>No Dock icon: Capture lives in the menu bar, and only such apps may put their windows over another app's full screen.</summary>
-    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect().With(new MacOSPlatformOptions { ShowInDock = false });
+    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect().WithAppFont().With(new MacOSPlatformOptions { ShowInDock = false });
+
+    /// <summary>Inter everywhere, also in the pictures of the self-tests, so they show what a Mac shows.</summary>
+    public static AppBuilder WithAppFont(this AppBuilder b) => b.WithInterFont().With(new FontManagerOptions { DefaultFamilyName = "fonts:Inter#Inter" });
 }

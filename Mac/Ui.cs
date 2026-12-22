@@ -7,6 +7,14 @@ using Avalonia.Media;
 
 namespace Capture;
 
+/// <summary>Line height for a font size (texts that set their own keep it).</summary>
+public sealed class LineRoom : Avalonia.Data.Converters.IValueConverter
+{
+    public static readonly LineRoom I = new();
+    public object Convert(object v, Type t, object p, System.Globalization.CultureInfo c) => v is double size ? Math.Round(size * 1.38) : double.NaN;
+    public object ConvertBack(object v, Type t, object p, System.Globalization.CultureInfo c) => throw new NotSupportedException();
+}
+
 /// <summary>Small building blocks for the Mac screens.</summary>
 public static class Ui
 {
@@ -20,6 +28,13 @@ public static class Ui
 
     public static GlyphIcon Icon(string glyph, double size = 15, string color = null) => new()
     { Glyph = glyph, Size = size, Brush = color == null ? null : Res(color), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+
+    /// <summary>"/Users/name/Movies" → "~/Movies", as Mac people write it.</summary>
+    public static string Home(string path)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return home.Length > 1 && path != null && (path == home || path.StartsWith(home + System.IO.Path.DirectorySeparatorChar)) ? "~" + path[home.Length..].Replace('\\', '/') : path;
+    }
 
     public static StackPanel Row(double spacing, params Control[] children)
     {

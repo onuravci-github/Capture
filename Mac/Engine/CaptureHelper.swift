@@ -350,8 +350,19 @@ struct Pacer {
     }
 }
 
-/// Copying pixel buffers row by row.
+/// Pixel buffers. The whole video path works in 420v (8 bit, video range, one plane of brightness and one of colour at half size): that is
+/// what the encoders take, so nothing is converted, and it is less than half the memory of BGRA to copy.
 enum Pixels {
+    static let format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+
+    /// Says which colours the numbers stand for (BT.709); AVAssetWriter writes it into the file. ScreenCaptureKit says the same about its
+    /// pictures, this makes sure of it. Without it players have to guess.
+    static func mark(_ buffer: CVPixelBuffer) {
+        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+    }
+
     static func pool(_ width: Int, _ height: Int, _ format: OSType) -> CVPixelBufferPool? {
         var made: CVPixelBufferPool?
         let attributes: [String: Any] = [
@@ -376,6 +387,7 @@ enum Pixels {
         CVPixelBufferLockBaseAddress(target, []); defer { CVPixelBufferUnlockBaseAddress(target, []) }
         func rows(_ from: UnsafeMutableRawPointer?, _ fromRow: Int, _ to: UnsafeMutableRawPointer?, _ toRow: Int, _ height: Int) {
             guard let from = from, let to = to else { return }
+            if fromRow == toRow { memcpy(to, from, height * toRow); return }
             for y in 0..<height { memcpy(to + y * toRow, from + y * fromRow, min(fromRow, toRow)) }
         }
         let planes = CVPixelBufferGetPlaneCount(source)
@@ -390,20 +402,35 @@ enum Pixels {
         return target
     }
 
-    /// Puts a BGRA picture into a larger one; x and y are pixels from the top left.
+    /// Puts a picture into a larger one, both in 420v; x and y are even, in pixels from the top left.
     static func place(_ source: CVPixelBuffer, into target: CVPixelBuffer, x: Int, y: Int) {
         CVPixelBufferLockBaseAddress(source, .readOnly); defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
         CVPixelBufferLockBaseAddress(target, []); defer { CVPixelBufferUnlockBaseAddress(target, []) }
-        guard let from = CVPixelBufferGetBaseAddress(source), let to = CVPixelBufferGetBaseAddress(target), x >= 0, y >= 0 else { return }
+        guard CVPixelBufferGetPlaneCount(source) == 2, CVPixelBufferGetPlaneCount(target) == 2, x >= 0, y >= 0 else { return }
         let width = min(CVPixelBufferGetWidth(source), CVPixelBufferGetWidth(target) - x), height = min(CVPixelBufferGetHeight(source), CVPixelBufferGetHeight(target) - y)
         guard width > 0, height > 0 else { return }
-        let fromRow = CVPixelBufferGetBytesPerRow(source), toRow = CVPixelBufferGetBytesPerRow(target)
-        for line in 0..<height { memcpy(to + (y + line) * toRow + x * 4, from + line * fromRow, width * 4) }
+        for plane in 0..<2 {
+            guard let from = CVPixelBufferGetBaseAddressOfPlane(source, plane), let to = CVPixelBufferGetBaseAddressOfPlane(target, plane) else { return }
+            let fromRow = CVPixelBufferGetBytesPerRowOfPlane(source, plane), toRow = CVPixelBufferGetBytesPerRowOfPlane(target, plane)
+            // the colour plane has half the lines, and one pair of bytes for two pixels: a line is as long as one of the other plane
+            let top = plane == 0 ? y : y / 2, lines = plane == 0 ? height : height / 2
+            for line in 0..<lines { memcpy(to + (top + line) * toRow + x, from + line * fromRow, width) }
+        }
     }
 
-    static func clear(_ target: CVPixelBuffer) {
+    /// One colour everywhere; without numbers: black.
+    static func fill(_ target: CVPixelBuffer, _ luma: UInt8 = 16, _ cb: UInt8 = 128, _ cr: UInt8 = 128, from left: Int = 0, to right: Int = .max) {
         CVPixelBufferLockBaseAddress(target, []); defer { CVPixelBufferUnlockBaseAddress(target, []) }
-        if let base = CVPixelBufferGetBaseAddress(target) { memset(base, 0, CVPixelBufferGetBytesPerRow(target) * CVPixelBufferGetHeight(target)) }
+        guard CVPixelBufferGetPlaneCount(target) == 2, let bright = CVPixelBufferGetBaseAddressOfPlane(target, 0), let colour = CVPixelBufferGetBaseAddressOfPlane(target, 1) else { return }
+        let width = min(CVPixelBufferGetWidth(target), right) - left, height = CVPixelBufferGetHeight(target)
+        guard width > 0 else { return }
+        let brightRow = CVPixelBufferGetBytesPerRowOfPlane(target, 0), colourRow = CVPixelBufferGetBytesPerRowOfPlane(target, 1)
+        for line in 0..<height { memset(bright + line * brightRow + left, Int32(luma), width) }
+        for line in 0..<height / 2 {
+            let row = (colour + line * colourRow + left).assumingMemoryBound(to: UInt8.self)
+            if cb == cr { memset(row, Int32(cb), width); continue }
+            for pair in 0..<width / 2 { row[pair * 2] = cb; row[pair * 2 + 1] = cr }
+        }
     }
 }
 
@@ -466,7 +493,10 @@ final class VideoTrack: @unchecked Sendable {
         return min(1, 4096 / max(size.width, size.height), (4096 * 2304 / (size.width * size.height)).squareRoot())
     }
 
-    static func even(_ value: CGFloat) -> Int { max(2, Int(value.rounded()) / 2 * 2) }
+    static func even(_ value: CGFloat) -> Int { max(2, evenPlace(value)) }
+
+    /// 420v has one colour for two by two pixels, so places in the picture are even too.
+    static func evenPlace(_ value: CGFloat) -> Int { max(0, Int(value.rounded()) / 2 * 2) }
 
     static func settings(_ width: Int, _ height: Int, _ fps: Int, _ kbps: Int) -> [String: Any] {
         let compression: [String: Any] = [
@@ -499,6 +529,7 @@ final class VideoTrack: @unchecked Sendable {
 
     /// A new picture of one source (on `inbox`). Never waits.
     func offer(_ buffer: CVPixelBuffer, at time: CMTime, to index: Int) {
+        Pixels.mark(buffer)
         sources[index].offer(buffer, at: time)
         guard !began else { return }
         let times = sources.map { $0.newest }
@@ -581,7 +612,7 @@ final class VideoTrack: @unchecked Sendable {
         if sources.count == 1 && encoder.hardware { prepared = (numbers, pictures[0].buffer); return pictures[0].buffer }
         let begin = VideoTrack.clock
         let first = pictures[0].buffer
-        if pool == nil { pool = Pixels.pool(width, height, sources.count > 1 ? kCVPixelFormatType_32BGRA : CVPixelBufferGetPixelFormatType(first)) }
+        if pool == nil { pool = Pixels.pool(width, height, Pixels.format) }
         guard let pool = pool else { return first }
         var output: CVPixelBuffer?
         if sources.count == 1 {
@@ -589,7 +620,7 @@ final class VideoTrack: @unchecked Sendable {
             output = Pixels.copy(first, pool)
         } else if let all = Pixels.new(pool) {
             // several displays in one picture: each one was captured in its final size
-            if !covered { Pixels.clear(all) }
+            if !covered { Pixels.fill(all) }
             for (source, content) in zip(sources, pictures) { Pixels.place(content.buffer, into: all, x: Int(source.place.minX), y: Int(source.place.minY)) }
             CVBufferPropagateAttachments(first, all)
             output = all
@@ -748,7 +779,7 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
         var jobs: [(filter: SCContentFilter, config: SCStreamConfiguration, display: SCDisplay?, place: CGRect)] = []
         var size = CGSize.zero
 
-        func config(_ width: Int, _ height: Int, several: Bool) -> SCStreamConfiguration {
+        func config(_ width: Int, _ height: Int) -> SCStreamConfiguration {
             let c = SCStreamConfiguration()
             c.width = width; c.height = height
             c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
@@ -756,9 +787,9 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
             c.showsCursor = request.bool("cursor")
             c.scalesToFit = true
             c.colorSpaceName = CGColorSpace.sRGB
-            // one source: the encoder's own format, no conversion. Several: painted together in BGRA
-            c.pixelFormat = several ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-            if !several { c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2 }
+            // the encoder's own format, no conversion; several displays are put together in it too
+            c.pixelFormat = Pixels.format
+            c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
             return c
         }
 
@@ -770,7 +801,7 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
             size = CGSize(width: filter.contentRect.width * scale, height: filter.contentRect.height * scale)
             let k = VideoTrack.fit(size)
             let w = VideoTrack.even(size.width * k), h = VideoTrack.even(size.height * k)
-            let c = config(w, h, several: false)
+            let c = config(w, h)
             c.ignoreShadowsSingleWindow = true
             jobs.append((filter, c, nil, CGRect(x: 0, y: 0, width: w, height: h)))
             size = CGSize(width: w, height: h)
@@ -785,9 +816,11 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
                 let k = scale * VideoTrack.fit(CGSize(width: bounds.width * scale, height: bounds.height * scale))
                 size = CGSize(width: VideoTrack.even(bounds.width * k), height: VideoTrack.even(bounds.height * k))
                 for display in displays {
-                    let place = CGRect(x: ((display.frame.minX - bounds.minX) * k).rounded(), y: ((display.frame.minY - bounds.minY) * k).rounded(),
-                                       width: CGFloat(VideoTrack.even(display.frame.width * k)), height: CGFloat(VideoTrack.even(display.frame.height * k)))
-                    jobs.append((Screens.filter(display, in: content, hiding: pid), config(Int(place.width), Int(place.height), several: true), display, place))
+                    // edges, not sizes, are rounded: displays that touch each other also touch in the video
+                    let left = VideoTrack.evenPlace((display.frame.minX - bounds.minX) * k), right = VideoTrack.evenPlace((display.frame.maxX - bounds.minX) * k)
+                    let top = VideoTrack.evenPlace((display.frame.minY - bounds.minY) * k), bottom = VideoTrack.evenPlace((display.frame.maxY - bounds.minY) * k)
+                    let place = CGRect(x: left, y: top, width: max(2, right - left), height: max(2, bottom - top))
+                    jobs.append((Screens.filter(display, in: content, hiding: pid), config(Int(place.width), Int(place.height)), display, place))
                 }
             } else {
                 let scale = Screens.scale(firstDisplay.displayID)
@@ -796,7 +829,7 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
                 guard points.width >= 8, points.height >= 8 else { throw Failure("noDisplay", "The area is outside the display") }
                 let k = scale * VideoTrack.fit(CGSize(width: points.width * scale, height: points.height * scale))
                 let w = VideoTrack.even(points.width * k), h = VideoTrack.even(points.height * k)
-                let c = config(w, h, several: false)
+                let c = config(w, h)
                 if source == "area" { c.sourceRect = points }
                 size = CGSize(width: w, height: h)
                 jobs.append((Screens.filter(firstDisplay, in: content, hiding: pid), c, firstDisplay, CGRect(origin: .zero, size: size)))
@@ -968,20 +1001,32 @@ enum SelfTest {
         return buffer
     }
 
+    /// The colours of the generated screens, red and blue, in sRGB. The checks (MacTests.cs) expect what a player shows to be these.
+    static let colors: [(r: Double, g: Double, b: Double)] = [(230, 51, 64), (51, 102, 230)]
+
+    /// A picture as ScreenCaptureKit delivers it for a recording: 420v, BT.709. One colour and a white bar.
+    static func screen(_ width: Int, _ height: Int, _ left: Int, _ color: (r: Double, g: Double, b: Double)) -> CVPixelBuffer? {
+        guard let pool = Pixels.pool(width, height, Pixels.format), let buffer = Pixels.new(pool) else { return nil }
+        let y = (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255
+        let cb = (color.b / 255 - y) / 1.8556, cr = (color.r / 255 - y) / 1.5748
+        Pixels.fill(buffer, UInt8((16 + 219 * y).rounded()), UInt8((128 + 224 * cb).rounded()), UInt8((128 + 224 * cr).rounded()))
+        Pixels.fill(buffer, 235, 128, 128, from: left, to: left + 40)
+        return buffer
+    }
+
     /// Like a real screen: every picture shows where the white bar is at that very moment and carries the time it was made, however late
     /// this program gets to run. `rate` new pictures a second for `seconds`; the sound comes from a thread of its own.
     static func record(_ name: String, into folder: String, places: [CGRect], fps: Int, rate: Int, seconds: Double) throws -> [String: Any] {
         let sub = (folder as NSString).appendingPathComponent(name)
         try? FileManager.default.removeItem(atPath: sub)
         try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
-        let colors = [CGColor(red: 0.9, green: 0.2, blue: 0.25, alpha: 1), CGColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1)]
         // drawn beforehand, so that the test itself costs nothing while it runs; the bar is back at the left after `round` pictures
         let stride = places[0].width > 1000 ? 48 : 8, round = Int(places[0].width) / stride
         var drawn: [[CVPixelBuffer]] = []
         for (index, place) in places.enumerated() {
             var row: [CVPixelBuffer] = []
             for step in 0..<round {
-                guard let buffer = picture(Int(place.width), Int(place.height), step * stride, colors[index]) else { throw Failure("failed", "No picture buffer") }
+                guard let buffer = screen(Int(place.width), Int(place.height), step * stride, colors[index]) else { throw Failure("failed", "No picture buffer") }
                 row.append(buffer)
             }
             drawn.append(row)

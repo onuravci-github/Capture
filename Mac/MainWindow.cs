@@ -27,7 +27,7 @@ public sealed class MainWindow : Window
     readonly Dictionary<string, ToggleButton> cards = new();
     readonly ComboBox screens = new(), windows = new(), mics = new();
     readonly Control screenRow, windowRow, regionRow, videoOpts;
-    readonly TextBlock regionText = Ui.Text("", 12.5), windowHint, status = Ui.Text("", 11.5, "TextDim", wrap: true), recText = new() { VerticalAlignment = VerticalAlignment.Center }, recKey = new() { FontSize = 12, FontWeight = FontWeight.Normal, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+    readonly TextBlock regionText = Ui.Text("", 13), windowHint, status = Ui.Text("", 12, "TextDim", wrap: true), recText = new() { VerticalAlignment = VerticalAlignment.Center }, recKey = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Opacity = 0.95, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     readonly Border recDot = new() { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Background = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     readonly Border screenNote, lostNote, micNote;
     readonly ToggleSwitch micOn, sysOn;
@@ -37,12 +37,11 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "Capture"; Width = 452; Height = 560; CanResize = false; CanMaximize = false;
+        Title = "Capture"; Width = 480; Height = 560; CanResize = false; CanMaximize = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        ExtendClientAreaToDecorationsHint = true; ExtendClientAreaTitleBarHeightHint = 44;
 
         tabRec = Tab("main.tabRecord", () => ShowTab(false)); tabSet = Tab("main.tabSettings", () => ShowTab(true)); tabRec.IsChecked = true;
-        pin = new ToggleButton { Classes = { "pin" }, Content = Ui.Icon("\uE718", 15), IsChecked = S.AlwaysOnTop };
+        pin = new ToggleButton { Classes = { "pin" }, Content = Ui.Icon("\uE718", 18), IsChecked = S.AlwaysOnTop };
         ToolTip.SetTip(pin, Loc.T("main.pinTip")); pin.IsCheckedChanged += (_, _) => SetTopmost(pin.IsChecked == true);
 
         // ---- record page
@@ -50,7 +49,7 @@ public sealed class MainWindow : Window
         foreach (var (id, icon, text, tip) in new[] { ("all", "\uE740", "src.allShort", null), ("screen", "\uE7F4", "src.screen", null), ("window", "\uE923", "src.window", null), ("region", "\uE7A8", "src.region", "src.regionTip"), ("audio", "\uE8D6", "src.audioShort", null) })
         {
             var label = new TextBlock { Text = Loc.T(text), HorizontalAlignment = HorizontalAlignment.Center };
-            var c = new ToggleButton { Classes = { "card" }, Content = Ui.Col(6, Ui.Icon(icon, 18), label) };
+            var c = new ToggleButton { Classes = { "card" }, Content = Ui.Col(6, Ui.Icon(icon, 20), label) };
             if (tip != null) ToolTip.SetTip(c, Loc.T(tip));
             c.Click += async (_, _) => { SetSource(id, true); if (id == "region") await PickRegion(); };   // also when it is already chosen
             cards[id] = c; source.Children.Add(c);
@@ -60,9 +59,9 @@ public sealed class MainWindow : Window
         var refresh = Ui.Button("\uE72C", null, () => _ = LoadWindows(), "icon", Loc.T("main.refreshWindows")); refresh.Height = 30; refresh.Width = 32; refresh.Margin = new Thickness(6, 0, 0, 0);
         windowRow = Ui.Grid("*,Auto", "Auto", (windows, 0, 0), (refresh, 1, 0)); windowRow.Margin = new Thickness(0, 8, 0, 0);
         windows.SelectionChanged += (_, _) => { if (windows.SelectedItem is MacWindow w) app.SelectedWindow = w.Id; };
-        var region = new Border { Background = Ui.Res("Bg2"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Height = 30, Padding = new Thickness(10, 0), Margin = new Thickness(0, 8, 0, 0), Cursor = Overlay.Cursor(StandardCursorType.Hand), Child = Ui.Grid("*,Auto", "*", (regionText, 0, 0), (Ui.Icon("\uE70F", 13, "TextDim"), 1, 0)) };
+        var region = new Border { Background = Ui.Res("Bg2"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Height = 30, Padding = new Thickness(10, 0), Margin = new Thickness(0, 8, 0, 0), Child = Ui.Grid("*,Auto", "*", (regionText, 0, 0), (Ui.Icon("\uE70F", 13, "TextDim"), 1, 0)) };
         ToolTip.SetTip(region, Loc.T("main.regionChangeTip")); region.PointerReleased += async (_, _) => await PickRegion(); regionRow = region;
-        windowHint = Ui.Text(Loc.T("main.windowHint"), 11, "TextFaint", margin: new Thickness(2, 6, 0, 0), wrap: true);
+        windowHint = Ui.Text(Loc.T("main.windowHint"), 12, "TextFaint", margin: new Thickness(2, 6, 0, 0), wrap: true);
 
         // the first time macOS asks itself; its question stays open, so System Settings must not come on top of it
         screenNote = Note(Loc.T("mac.access.screenTitle"), Loc.T("mac.access.screenText"), (Loc.T("mac.access.open"), () => { if (S.ScreenAsked) Permissions.OpenScreenSettings(); else { S.ScreenAsked = true; S.Save(); _ = Permissions.AskScreen(); } }));
@@ -78,7 +77,7 @@ public sealed class MainWindow : Window
         foreach (var (b, n) in new[] { (fps30, 30), (fps60, 60) }) b.Click += (_, _) => { S.Fps = n; S.Save(); fps30.IsChecked = n == 30; fps60.IsChecked = n == 60; };
         fps30.IsChecked = S.Fps != 60; fps60.IsChecked = S.Fps == 60;
         var cursor = Switch(S.DrawMouse, v => { S.DrawMouse = v; S.Save(); });
-        videoOpts = Ui.Col(0, Head("main.video"), Ui.Card(Ui.Grid("Auto,Auto,*,Auto,Auto", "Auto", (Ui.Text(Loc.T("main.fps"), 12.5, "TextDim", margin: new Thickness(0, 0, 10, 0)), 0, 0), (Ui.Row(0, fps30, fps60), 1, 0), (Ui.Text(Loc.T("main.cursor"), 12.5, "TextDim", margin: new Thickness(0, 0, 10, 0)), 3, 0), (cursor, 4, 0)), new Thickness(14, 8)));
+        videoOpts = Ui.Col(0, Head("main.video"), Ui.Card(Ui.Grid("Auto,Auto,*,Auto,Auto", "Auto", (Ui.Text(Loc.T("main.fps"), 13, "TextDim", margin: new Thickness(0, 0, 10, 0)), 0, 0), (Ui.Row(0, fps30, fps60), 1, 0), (Ui.Text(Loc.T("main.cursor"), 13, "TextDim", margin: new Thickness(0, 0, 10, 0)), 3, 0), (cursor, 4, 0)), new Thickness(14, 8)));
 
         recBtn = Ui.Button(null, "", Record, "record"); recText.Text = Loc.T("main.start");
         var recMiddle = Ui.Row(10, recDot, recText); recMiddle.HorizontalAlignment = HorizontalAlignment.Center;
@@ -91,13 +90,14 @@ public sealed class MainWindow : Window
         BuildSettings();
 
         // ---- frame
-        var tabs = new Border { Background = Ui.Res("Bg2"), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), Height = 32, Child = Ui.Row(0, tabRec, tabSet) };
-        bool mac = OperatingSystem.IsMacOS();
-        var bar = Ui.Grid("*,Auto", "44", (Ui.Row(9, new Image { Source = App.Logo, Width = 20, Height = 20 }, Ui.Text("Capture", 13, weight: FontWeight.SemiBold)), 0, 0), (Ui.Row(6, tabs, pin), 1, 0));
-        bar.Background = Brushes.Transparent; bar.Margin = new Thickness(mac ? 80 : 14, 0, 10, 0);
+        var tabs = new Border { Background = Ui.Res("Bg2"), CornerRadius = new CornerRadius(9), Padding = new Thickness(2), Height = 38, Child = Ui.Row(0, tabRec, tabSet) };
+        var brand = TitleBar.Brand("Capture");
+        var bar = Ui.Grid("*,Auto", "52", (brand, 0, 0), (Ui.Row(6, tabs, pin), 1, 0));
+        bar.Background = Brushes.Transparent; bar.Margin = new Thickness(0, 0, 12, 0);
+        TitleBar.Attach(this, brand);
         bar.PointerPressed += (_, e) => { if (e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
         scroller.Content = new Panel { Margin = new Thickness(16, 0, 16, 14), Children = { pageRec, pageSet } };
-        Content = Ui.Grid("*", "44,*", (bar, 0, 0), (scroller, 0, 1));
+        Content = Ui.Grid("*", "52,*", (bar, 0, 0), (scroller, 0, 1));
 
         Topmost = S.AlwaysOnTop;
         LoadScreens(); _ = LoadMics();
@@ -113,8 +113,8 @@ public sealed class MainWindow : Window
 
     // ---------- pieces ----------
 
-    static ToggleButton Tab(string text, Action a) { var b = new ToggleButton { Classes = { "tab" }, Content = Loc.T(text), MinWidth = 72, FontSize = 12.5 }; b.Click += (_, _) => a(); return b; }
-    static TextBlock Head(string key) => Ui.Text(Loc.T(key), 11, "TextFaint", FontWeight.SemiBold, new Thickness(2, 14, 0, 6));
+    static ToggleButton Tab(string text, Action a) { var b = new ToggleButton { Classes = { "tab" }, Content = Loc.T(text), }; b.Click += (_, _) => a(); return b; }
+    static TextBlock Head(string key) => Ui.Text(Loc.T(key), 12, "TextFaint", FontWeight.SemiBold, new Thickness(2, 14, 0, 6));
 
     static ToggleSwitch Switch(bool on, Action<bool> set)
     {
@@ -125,7 +125,7 @@ public sealed class MainWindow : Window
 
     static Grid Line(Control icon, string text, Control right)
     {
-        var t = Ui.Text(text, 12.5, wrap: true);
+        var t = Ui.Text(text, 13, wrap: true);
         return icon == null ? Ui.Grid("*,Auto", "Auto", (t, 0, 0), (right, 1, 0)) : Ui.Grid("Auto,*,Auto", "Auto", (icon, 0, 0), (With(t, new Thickness(10, 0, 0, 0)), 1, 0), (right, 2, 0));
     }
     static T With<T>(T c, Thickness margin) where T : Control { c.Margin = margin; return c; }
@@ -134,10 +134,10 @@ public sealed class MainWindow : Window
     static Border Note(string title, string text, params (string label, Action act)[] buttons)
     {
         var body = Ui.Col(6);
-        if (title != null) body.Children.Add(Ui.Text(title, 12.5, "Io", FontWeight.SemiBold, wrap: true));
-        body.Children.Add(Ui.Text(text, 11.5, "TextDim", wrap: true));
+        if (title != null) body.Children.Add(Ui.Text(title, 13, "Io", FontWeight.SemiBold, wrap: true));
+        body.Children.Add(Ui.Text(text, 12, "TextDim", wrap: true));
         var row = Ui.Row(8); body.Children.Add(row);
-        foreach (var (label, act) in buttons) { var b = Ui.Button(buttons.Length == 1 ? "\uE8E5" : null, label, act); b.Height = 28; b.FontSize = 12; row.Children.Add(b); }
+        foreach (var (label, act) in buttons) { var b = Ui.Button(buttons.Length == 1 ? "\uE8E5" : null, label, act); b.Height = 30; row.Children.Add(b); }
         return new Border { Background = Ui.Res("Bg1"), BorderBrush = Ui.Res("Io"), BorderThickness = new Thickness(title == null ? 0 : 1), CornerRadius = new CornerRadius(10), Padding = title == null ? new Thickness(0, 8, 0, 0) : new Thickness(14, 12), Margin = new Thickness(0, title == null ? 0 : 6, 0, 0), Child = body, IsVisible = false };
     }
 
@@ -190,12 +190,15 @@ public sealed class MainWindow : Window
         ToolTip.SetTip(shotBtn, Loc.T("main.shotTip") + (string.IsNullOrEmpty(S.HotkeyShot) ? "" : "  ·  " + Hotkey.Show(S.HotkeyShot)));
         recKey.Text = Hotkey.Show(S.HotkeyToggle);
         if (Permissions.Screen && app.LastMessage == Loc.T("mac.err.noScreenPermission")) app.LastMessage = null;   // it was turned on meanwhile
-        status.Text = app.LastMessage ?? ""; status.IsVisible = status.Text.Length > 0;
         if (app.SavedRegion is { } r) { double k = MacNative.DisplayAt(r.Center).Scale; regionText.Text = Loc.F("main.regionInfo", Math.Round(r.Width * k), Math.Round(r.Height * k), r.X, r.Y); }
         else regionText.Text = Loc.T("main.regionNone");
         regionText.Foreground = Ui.Res(app.SavedRegion != null ? "Text" : "TextDim");
         screenNote.IsVisible = Permissions.Known && !Permissions.Screen && !Permissions.Lost;
         lostNote.IsVisible = Permissions.Known && !Permissions.Screen && Permissions.Lost;
+        // about the permission: the note above says the same and more, and once it is there again the message is old
+        status.Text = app.LastMessage ?? "";
+        bool aboutAccess = status.Text == Loc.T("mac.err.noScreenPermission") || status.Text == Loc.T("mac.access.lostTitle");
+        status.IsVisible = status.Text.Length > 0 && !(aboutAccess && (Permissions.Screen || screenNote.IsVisible || lostNote.IsVisible));
         micNote.IsVisible = Permissions.Known && S.Mic && Permissions.Mic == Access.Denied;
         Fit();
     }
@@ -226,10 +229,10 @@ public sealed class MainWindow : Window
         })
         {
             int row = keys.RowDefinitions.Count; keys.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var label = Ui.Text(Loc.T(text), 12.5, "TextDim", margin: new Thickness(0, 0, 8, 0), wrap: true); var box = KeyBox(get, set);
+            var label = Ui.Text(Loc.T(text), 13, "TextDim", margin: new Thickness(0, 0, 8, 0), wrap: true); var box = KeyBox(get, set);
             Grid.SetRow(label, row); Grid.SetRow(box, row); Grid.SetColumn(box, 1); keys.Children.Add(label); keys.Children.Add(box);
         }
-        hkInfo = Ui.Text("", 11, "TextFaint", margin: new Thickness(0, 10, 0, 0), wrap: true);
+        hkInfo = Ui.Text("", 12, "TextFaint", margin: new Thickness(0, 10, 0, 0), wrap: true);
 
         topmost = Switch(S.AlwaysOnTop, SetTopmost);
         ToggleSwitch login = null; bool undo = false;
@@ -239,32 +242,32 @@ public sealed class MainWindow : Window
         var enc = new ComboBox { ItemsSource = new[] { new Choice("auto", Loc.T("mac.encAuto")), new Choice("x264", Loc.T("main.encCpu")) } }; enc.SelectedIndex = S.Encoder == "x264" ? 1 : 0; ToolTip.SetTip(enc, Loc.T("mac.encTip"));
         enc.SelectionChanged += (_, _) => { if (enc.SelectedItem is Choice c) { S.Encoder = c.Id; S.Save(); } };
         foreach (var c in new[] { lang, enc }) c.Width = 180;
-        var general = Ui.Col(8, Line(null, Loc.T("main.autoStart"), login), Line(null, Loc.T("main.indicator"), Switch(S.ShowIndicator, v => { S.ShowIndicator = v; S.Save(); })),
+        var general = Ui.Col(4, Line(null, Loc.T("main.autoStart"), login), Line(null, Loc.T("main.indicator"), Switch(S.ShowIndicator, v => { S.ShowIndicator = v; S.Save(); })),
             Line(null, Loc.T("main.notifications"), Switch(S.Notifications, v => { S.Notifications = v; S.Save(); if (!v) ShotToast.CloseAll(); })), Line(null, Loc.T("main.countdown"), Switch(S.CountdownOn, v => { S.CountdownOn = v; S.Save(); })),
             Line(null, Loc.T("main.topmost"), topmost), Line(null, Loc.T("main.language"), lang), Line(null, Loc.T("mac.encoder"), enc));
 
-        var dir = new TextBox { IsReadOnly = true, Text = S.OutputDir };
+        var dir = new TextBox { IsReadOnly = true, Text = Ui.Home(S.OutputDir) }; ToolTip.SetTip(dir, S.OutputDir);
         var pick = Ui.Button(null, Loc.T("main.pick"), async () =>
         {
             var at = System.IO.Directory.Exists(S.OutputDir) ? await StorageProvider.TryGetFolderFromPathAsync(S.OutputDir) : null;
             var f = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.T("main.folderPick"), SuggestedStartLocation = at });
-            if (f.Count > 0 && f[0].TryGetLocalPath() is { } p) { S.OutputDir = p; dir.Text = p; S.Save(); }
+            if (f.Count > 0 && f[0].TryGetLocalPath() is { } p) { S.OutputDir = p; dir.Text = Ui.Home(p); ToolTip.SetTip(dir, p); S.Save(); }
         });
         pick.Height = 30; pick.Margin = new Thickness(6, 0, 4, 0);
         var folder = Ui.Grid("*,Auto,Auto", "Auto", (dir, 0, 0), (pick, 1, 0), (Ui.Button("\uED25", null, () => Files.OpenFolder(S.OutputDir), "icon", Loc.T("common.openFolder")), 2, 0));
 
-        var updState = Ui.Text(MacUpdate.CanUpdate ? "" : Loc.T("mac.update.notInstalled"), 11, "TextFaint", wrap: true); updState.IsVisible = updState.Text.Length > 0;
-        var check = Ui.Button(null, Loc.T("main.checkUpdates"), null); check.Height = 28; check.IsVisible = MacUpdate.CanUpdate;
+        var updState = Ui.Text(MacUpdate.CanUpdate ? "" : Loc.T("mac.update.notInstalled"), 12, "TextFaint", wrap: true); updState.IsVisible = updState.Text.Length > 0;
+        var check = Ui.Button(null, Loc.T("main.checkUpdates"), null); check.Height = 30; check.IsVisible = MacUpdate.CanUpdate;
         check.Click += async (_, _) => { check.IsEnabled = false; updState.IsVisible = true; updState.Text = Loc.T("update.checking"); Fit(); updState.Text = await MacUpdate.CheckNow(); check.IsEnabled = true; };
-        var updates = Ui.Col(8, Ui.Grid("*,Auto", "Auto", (Ui.Col(2, Ui.Text(Loc.F("main.version", MacUpdate.Version), 12.5), updState), 0, 0), (check, 1, 0)), Line(null, Loc.T("main.autoUpdate"), Switch(S.CheckForUpdatesAutomatically, v => { S.CheckForUpdatesAutomatically = v; S.Save(); })));
+        var updates = Ui.Col(8, Ui.Grid("*,Auto", "Auto", (Ui.Col(2, Ui.Text(Loc.F("main.version", MacUpdate.Version), 13), updState), 0, 0), (check, 1, 0)), Line(null, Loc.T("main.autoUpdate"), Switch(S.CheckForUpdatesAutomatically, v => { S.CheckForUpdatesAutomatically = v; S.Save(); })));
 
         var feedback = Ui.Button("\uE715", Loc.T("creaps.feedback"), Feedback, tip: Loc.T("creaps.feedbackTip")); feedback.Height = 30;
         var creaps = Ui.Row(8, feedback);
         if (Files.HubInstalled) { var hub = Ui.Button("\uE71D", Loc.T("creaps.hubOpen"), Files.OpenHub, tip: Loc.T("creaps.hubAbout")); hub.Height = 30; creaps.Children.Insert(0, hub); }
-        var quit = Ui.Button(null, Loc.T("main.quit"), app.Quit, "ghost"); quit.Height = 28;
-        var foot = Ui.Grid("*,Auto", "Auto", (Ui.Text(Loc.T("main.trayNote"), 11, "TextFaint", wrap: true), 0, 0), (quit, 1, 0)); foot.Margin = new Thickness(2, 12, 0, 0);
+        var quit = Ui.Button(null, Loc.T("main.quit"), app.Quit, "ghost"); quit.Height = 30;
+        var foot = Ui.Grid("*,Auto", "Auto", (Ui.Text(Loc.T("main.trayNote"), 12, "TextFaint", wrap: true), 0, 0), (quit, 1, 0)); foot.Margin = new Thickness(2, 12, 0, 0);
         Border Card(Control c) => Ui.Card(c, new Thickness(14, 12));
-        pageSet.Children.AddRange([Head("main.hotkeys"), Card(Ui.Col(0, keys, hkInfo)), Head("main.general"), Card(general), Head("main.folder"), Card(folder), Head("main.updates"), Card(updates), Ui.Text("CREAPS", 11, "TextFaint", FontWeight.SemiBold, new Thickness(2, 14, 0, 6)), Card(creaps), foot]);
+        pageSet.Children.AddRange([Head("main.hotkeys"), Card(Ui.Col(0, keys, hkInfo)), Head("main.general"), Card(general), Head("main.folder"), Card(folder), Head("main.updates"), Card(updates), Ui.Text("CREAPS", 12, "TextFaint", FontWeight.SemiBold, new Thickness(2, 14, 0, 6)), Card(creaps), foot]);
         ShowHotkeyErrors();
     }
 
@@ -272,7 +275,7 @@ public sealed class MainWindow : Window
     Control KeyBox(Func<string> get, Action<string> set)
     {
         var text = new TextBlock { Text = Hotkey.Show(get()), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
-        var box = new Border { Height = 30, Background = Ui.Res("Bg2"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Focusable = true, Cursor = Overlay.Cursor(StandardCursorType.Hand), Child = text };
+        var box = new Border { Height = 30, Background = Ui.Res("Bg2"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Focusable = true, Child = text };
         box.PointerPressed += (_, e) => { box.Focus(); e.Handled = true; };
         box.GotFocus += (_, _) => { Hotkey.Clear(); box.BorderBrush = Ui.Res("Accent"); text.Text = Loc.T("main.hkPress"); text.FontSize = 12; Info(Loc.T("main.hkCapturing"), "TextFaint"); };
         box.LostFocus += (_, _) => { box.BorderBrush = Ui.Res("Line"); text.Text = Hotkey.Show(get()); text.FontSize = 13; app.RegisterHotkeys(); ShowHotkeyErrors(); Refresh(); };
@@ -311,7 +314,7 @@ public sealed class MainWindow : Window
     void ShowTab(bool settings) { tabRec.IsChecked = !settings; tabSet.IsChecked = settings; pageRec.IsVisible = !settings; pageSet.IsVisible = settings; scroller.Offset = default; Fit(); }
     public void OpenSettings() => ShowTab(true);
 
-    /// <summary>As high as its content, but never higher than the display: then the page scrolls.</summary>
+    /// <summary>As high as its content, but never lower than the Dock: then the page scrolls.</summary>
     void Fit()
     {
         if (scroller.Content is not Control c) return;
@@ -319,7 +322,7 @@ public sealed class MainWindow : Window
         foreach (var x in c.GetVisualDescendants().OfType<Layoutable>()) x.InvalidateMeasure();
         c.InvalidateMeasure(); c.Measure(new Size(Width, double.PositiveInfinity));
         var d = MacNative.DisplayAt(new Point(Position.X + Width / 2, Position.Y + 20));
-        Height = Math.Clamp(Math.Ceiling(c.DesiredSize.Height) + 44, 200, Math.Max(300, d.Bounds.Height - 90));
+        Height = Math.Clamp(Math.Ceiling(c.DesiredSize.Height) + TitleBar.Height, 200, Math.Max(300, MacNative.WorkingArea(this, d).Bottom - Position.Y - 12));
     }
 
     /// <summary>Below the menu bar at the right, near Capture's icon, on the display with the mouse.</summary>
@@ -332,8 +335,9 @@ public sealed class MainWindow : Window
 
     void OnKey(object s, KeyEventArgs e)
     {
-        if (e.Source is Border { Focusable: true }) return;   // a shortcut box takes the keys
+        if (e.Source is Border { Focusable: true } || TitleBar.ListOpen(this)) return;   // a shortcut box or an open list takes the keys
         if (e.Key == Key.Escape || Ui.Cmd(e.KeyModifiers) && e.Key == Key.W) { Close(); e.Handled = true; }
+        else if (Ui.Cmd(e.KeyModifiers) && e.Key == Key.M) { WindowState = WindowState.Minimized; e.Handled = true; }
         else if (Ui.Cmd(e.KeyModifiers) && e.Key == Key.OemComma) { OpenSettings(); e.Handled = true; }
         else if (Ui.Cmd(e.KeyModifiers) && e.Key == Key.Q) { app.Quit(); e.Handled = true; }
     }
@@ -348,5 +352,10 @@ public sealed class MainWindow : Window
     internal bool MicNoteShown => micNote.IsVisible;
     internal string TabText => (string)tabRec.Content;
     internal string StatusText => status.Text;
+    internal bool StatusShown => status.IsVisible;
+    internal ToggleButton TabRecord => tabRec;
+    internal ToggleButton TabSettings => tabSet;
+    internal ToggleButton Pin => pin;
+    internal bool SettingsShown => pageSet.IsVisible;
 #endif
 }

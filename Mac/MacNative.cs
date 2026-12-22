@@ -124,6 +124,82 @@ public static unsafe class MacNative
         SendBool(win, Sel("setHasShadow:"), shadow);
     }
 
+    // ---------- the window's own buttons in a higher title bar ----------
+
+    [StructLayout(LayoutKind.Sequential)] struct NSPoint { public double X, Y; }
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern CGRect SendRectArm(IntPtr obj, IntPtr sel);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend_stret")] static extern void SendRectX64(CGRect* result, IntPtr obj, IntPtr sel);
+    static CGRect SendRect(IntPtr obj, IntPtr sel)
+    {
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64) return SendRectArm(obj, sel);
+        CGRect r; SendRectX64(&r, obj, sel); return r;
+    }
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern IntPtr SendAt(IntPtr obj, IntPtr sel, nint value);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern void SendFrame(IntPtr obj, IntPtr sel, CGRect r);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern IntPtr SendPoint(IntPtr obj, IntPtr sel, NSPoint p);
+
+    static IntPtr[] WindowButtons(IntPtr w) => new nint[] { 0, 1, 2 }.Select(i => SendAt(w, Sel("standardWindowButton:"), i)).ToArray();   // close, minimize, zoom
+
+    /// <summary>
+    /// Puts the Mac's own window buttons in the middle of a title bar that is higher than the usual one: the system's bar gets that
+    /// height and the buttons their place in it. macOS moves them back when the window changes, so this is called again then.
+    /// </summary>
+    public static void CenterWindowButtons(IntPtr w, double height, double left)
+    {
+        if (!Mac || w == IntPtr.Zero) return;
+        var b = WindowButtons(w);
+        if (b.Contains(IntPtr.Zero)) return;
+        var bar = Send(b[0], Sel("superview")); var holder = bar == IntPtr.Zero ? IntPtr.Zero : Send(bar, Sel("superview"));
+        if (holder == IntPtr.Zero) return;
+        var window = SendRect(w, Sel("frame")); var f = SendRect(holder, Sel("frame")); var first = SendRect(b[0], Sel("frame"));
+        double step = SendRect(b[1], Sel("frame")).X - first.X;
+        if (step is < 10 or > 60 || window.H < height) return;   // not the layout this knows
+        if (f.H != height || f.Y != window.H - height) SendFrame(holder, Sel("setFrame:"), new CGRect { X = f.X, Y = window.H - height, W = f.W, H = height });
+        double y = Math.Round((height - first.H) / 2);
+        if (first.Y == y && first.X == left) return;
+        for (int i = 0; i < 3; i++) SendPoint(b[i], Sel("setFrameOrigin:"), new NSPoint { X = left + i * step, Y = y });
+    }
+
+#if LOCAL_TESTS
+    [DllImport(ObjC)] static extern IntPtr object_getClassName(IntPtr obj);
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern IntPtr SendMouse(IntPtr obj, IntPtr sel, nuint type, NSPoint at, nuint flags, double time, nint window, IntPtr context, nint number, nint clicks, float pressure);
+
+    /// <summary>The middle of the close button from the window's upper left corner, and what a click at a point of the title bar would reach.</summary>
+    public static (double x, double y, string hit) WindowButtonPlace(IntPtr w, double atX, double atY)
+    {
+        var b = WindowButtons(w)[0]; var r = SendRect(b, Sel("frame")); var holder = Send(Send(b, Sel("superview")), Sel("superview")); var h = SendRect(holder, Sel("frame")); double top = SendRect(w, Sel("frame")).H;
+        var view = SendPoint(Send(Send(w, Sel("contentView")), Sel("superview")), Sel("hitTest:"), new NSPoint { X = atX, Y = top - atY });
+        return (h.X + r.X + r.W / 2, top - (h.Y + r.Y + r.H / 2), view == IntPtr.Zero ? "nothing" : Marshal.PtrToStringUTF8(object_getClassName(view)));
+    }
+
+    public static long Number(IntPtr w) => Send(w, Sel("windowNumber"));
+
+    /// <summary>A click given to the window the way macOS does it (sendEvent:), so it takes the same path as a real one. Needs no permission.</summary>
+    public static void Click(IntPtr w, double atX, double atY)
+    {
+        double top = SendRect(w, Sel("frame")).H; nint number = Send(w, Sel("windowNumber"));
+        foreach (var (type, pressure) in new[] { ((nuint)1, 1f), ((nuint)2, 0f) })   // left mouse down, up
+        {
+            var ev = SendMouse(objc_getClass("NSEvent"), Sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+                type, new NSPoint { X = atX, Y = top - atY }, 0, Environment.TickCount64 / 1000.0, number, IntPtr.Zero, 1, 1, pressure);
+            SendPtr(w, Sel("sendEvent:"), ev);
+        }
+    }
+#endif
+
+    /// <summary>The part of a display without menu bar and Dock, in points.</summary>
+    public static Rect WorkingArea(Window w, MacDisplay d)
+    {
+        try
+        {
+            // Avalonia's screens are in points on a Mac
+            var s = Mac ? w.Screens.All.FirstOrDefault(x => Math.Abs(x.Bounds.X - d.Bounds.X) < 2 && Math.Abs(x.Bounds.Y - d.Bounds.Y) < 2) : null;
+            if (s != null) return new Rect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height);
+        }
+        catch { }
+        return new Rect(d.Bounds.X, d.Bounds.Y + 34, d.Bounds.Width, d.Bounds.Height - 34);
+    }
+
     /// <summary>The macOS version, for the log and the feedback draft.</summary>
     public static string SystemVersion => Mac ? Environment.OSVersion.Version.ToString() : "preview";
 

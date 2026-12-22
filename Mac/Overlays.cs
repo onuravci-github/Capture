@@ -52,17 +52,16 @@ public sealed class PillWindow : Window
         {
             SourceKind.All => Loc.T("src.all"), SourceKind.Screen => Loc.F("src.monitor", t.Display.Index + 1),
             SourceKind.Window or SourceKind.Region => t.Title, _ => Loc.T("src.audio"),
-        }, 11, "TextDim");
+        }, 12, "TextDim");
         source.MaxWidth = 160;
-        stop = Ui.Button(null, "", async () => await App.Me.StopRecording(), "icon", Loc.T("pill.stop"));
-        stop.Content = new Border { Width = 11, Height = 11, CornerRadius = new CornerRadius(2), Background = Ui.Res("Rec") };
-        cancel = Ui.Button("\uE711", null, Cancel, "icon", Loc.T("pill.cancel")); ((GlyphIcon)cancel.Content).Size = 11;
-        foreach (var b in new[] { stop, cancel }) { b.Width = 30; b.Height = 28; }
-        var row = Ui.Row(8, dot, time, source, mic, sys, new Border { Width = 1, Height = 18, Background = Overlay.Brush(0x33FFFFFF) }, Ui.Row(0, stop, cancel));
+        stop = Ui.Button(null, "", async () => await App.Me.StopRecording(), "stop", Loc.T("pill.stop"));
+        stop.Content = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Background = Ui.Res("Rec") };
+        cancel = Ui.Button("\uE711", null, Cancel, "icon", Loc.T("pill.cancel")); ((GlyphIcon)cancel.Content).Size = 12; cancel.Width = cancel.Height = 30;
+        var row = Ui.Row(8, dot, time, source, mic, sys, new Border { Width = 1, Height = 18, Background = Overlay.Brush(0x33FFFFFF) }, Ui.Row(6, stop, cancel));
         var shell = new Border
         {
-            Background = Overlay.Brush(0xFF141519), BorderBrush = Overlay.Brush(0x40FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(19), Height = 38,
-            Padding = new Thickness(12, 0, 5, 0), Child = row,
+            Background = Overlay.Brush(0xFF141519), BorderBrush = Overlay.Brush(0x40FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(21), Height = 42,
+            Padding = new Thickness(14, 0, 6, 0), Child = row,
         };
         shell.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
         Content = shell;
@@ -82,7 +81,7 @@ public sealed class PillWindow : Window
         var c = (Control)Content;
         c.Measure(Size.Infinity);
         double w = Math.Ceiling(c.DesiredSize.Width), x = Position.X + (Width > 0 ? Width - w : 0) / 2;
-        if (!IsVisible) Overlay.Place(this, new Rect(home.Bounds.X + (home.Bounds.Width - w) / 2, home.Bounds.Y + 44, w, 38));   // below the menu bar (and the notch)
+        if (!IsVisible) Overlay.Place(this, new Rect(home.Bounds.X + (home.Bounds.Width - w) / 2, home.Bounds.Y + 44, w, 42));   // below the menu bar (and the notch)
         else { Position = new PixelPoint((int)x, Position.Y); Width = w; }
     }
 
@@ -109,7 +108,7 @@ public sealed class PillWindow : Window
 
     async void Cancel()
     {
-        if (await Dialog.Show(null, Loc.T("pill.cancelTitle"), Loc.T("pill.cancelText"), Loc.T("common.delete"), Loc.T("common.cancel"))) await App.Me.AbortRecording();
+        if (await Dialog.Show(null, Loc.T("pill.cancelTitle"), Loc.T("pill.cancelText"), Loc.T("common.delete"), Loc.T("mac.keepRecording"), danger: true)) await App.Me.AbortRecording();
     }
 }
 
@@ -151,7 +150,7 @@ public sealed class CountdownWindow : Window
                 dc.DrawText(f, new Point(c.X - f.Width / 2 + dx, y - f.Height / 2));
             }
             Say(((int)Math.Ceiling(left)).ToString(), 108, FontWeight.SemiBold, Brushes.White, c.Y - 4);
-            Say(Loc.T("countdown.cancel"), 12.5, FontWeight.Normal, Overlay.Brush(0x99FFFFFF), c.Y + 66);
+            Say(Loc.T("countdown.cancel"), 13, FontWeight.Normal, Overlay.Brush(0x99FFFFFF), c.Y + 66);
             dc.DrawEllipse(Ui.Res("Rec"), null, new Point(c.X - 20, c.Y - 64), 4, 4);
             Say(Loc.T("countdown.rec"), 11, FontWeight.SemiBold, Overlay.Brush(0xB0FFFFFF), c.Y - 64, 7);
         }

@@ -120,6 +120,24 @@ public static unsafe class Hotkey
         return mods + key;
     }
 
+    /// <summary>For a menu's shortcut column; null for keys it has no sign for.</summary>
+    public static KeyGesture Gesture(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        var m = KeyModifiers.None; Key? key = null;
+        foreach (var raw in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "ctrl": m |= KeyModifiers.Control; break;
+                case "alt": m |= KeyModifiers.Alt; break;
+                case "shift": m |= KeyModifiers.Shift; break;
+                case "cmd": m |= KeyModifiers.Meta; break;
+                case var p when p.Length == 1 && char.IsAsciiLetter(p[0]): key = Key.A + (p[0] - 'a'); break;
+                default: return null;
+            }
+        return key is { } k ? new KeyGesture(k, m) : null;
+    }
+
     /// <summary>The pressed keys as settings text; null if this key can't be used (a modifier alone, an unknown key).</summary>
     public static string From(KeyModifiers m, Key key, PhysicalKey at)
     {

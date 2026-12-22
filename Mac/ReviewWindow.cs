@@ -27,9 +27,9 @@ public sealed class ReviewWindow : Window
     CancellationTokenSource cts;
 
     readonly Player player;
-    readonly Button playBtn, saveBtn, discardBtn, cutlineBtn;
+    readonly Button playBtn, saveBtn, discardBtn, cutlineBtn, folderBtn, revealBtn;
     readonly Border playOverlay;
-    readonly TextBlock posText = Mono(12.5, "Text"), inText = Mono(11.5, "Io"), outText = Mono(11.5, "Io"), lenText = Ui.Text("", 11.5, "TextDim"), status = Ui.Text("", 12, "TextDim");
+    readonly TextBlock posText = Mono(13, "Text"), inText = Mono(12, "Io"), outText = Mono(12, "Io"), lenText = Ui.Text("", 12, "TextDim"), status = Ui.Text("", 12, "TextDim");
     readonly TrimBar trim;
     readonly TextBox nameBox;
     readonly ComboBox format, quality, resolution;
@@ -47,19 +47,18 @@ public sealed class ReviewWindow : Window
     {
         take = t; dur = Math.Max(0.1, t.Duration); end = dur;
         Title = Loc.T("review.windowTitle"); Width = 900; Height = 640; MinWidth = 700; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        ExtendClientAreaToDecorationsHint = true; ExtendClientAreaTitleBarHeightHint = 44;
 
         var info = Ui.Text((t.HasVideo ? $"{t.Width}×{t.Height}  ·  " : Loc.T("review.audio") + "  ·  ") + Fmt(dur) + (t.HasVideo && !t.HasAudio ? "  ·  " + Loc.T("review.silent") : ""), 12, "TextDim");
-        var title = Ui.Row(9, new Image { Source = App.Logo, Width = 20, Height = 20 }, Ui.Text(Loc.T("review.title"), 13, weight: FontWeight.SemiBold), info);
+        var title = TitleBar.Brand(Loc.T("review.title"), info);
         var top = new Panel { Background = Brushes.Transparent, Children = { title } };
-        title.HorizontalAlignment = HorizontalAlignment.Left; title.Margin = new Thickness(OperatingSystem.IsMacOS() ? 82 : 14, 0, 0, 0);
+        title.HorizontalAlignment = HorizontalAlignment.Left; TitleBar.Attach(this, title);
         top.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(top).Properties.IsLeftButtonPressed) return; if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; else BeginMoveDrag(e); };
 
         // preview
         player = new Player(t);
         playOverlay = new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(32), Background = Overlay.Brush(0x99000000), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Child = Ui.Icon("\uE768", 26, "Text") };
         playOverlay.Child.Margin = new Thickness(4, 0, 0, 0);
-        var view = new Panel { Children = { player }, Background = Brushes.Black, Cursor = Overlay.Cursor(StandardCursorType.Hand) };
+        var view = new Panel { Children = { player }, Background = Brushes.Black };
         if (!t.HasVideo)
         {
             player.IsVisible = false; view.Background = Ui.Res("Bg1"); view.Children.Add(bigWave);
@@ -73,14 +72,14 @@ public sealed class ReviewWindow : Window
         playBtn = Ui.Button("\uE768", null, Toggle, "icon", Loc.T("review.playTip"));
         var trimBtns = Ui.Row(4, Ui.Button(null, Loc.T("review.setIn"), SetIn, "ghost", Loc.T("review.setInTip")), Ui.Button(null, Loc.T("review.setOut"), SetOut, "ghost", Loc.T("review.setOutTip")),
             Ui.Button(null, Loc.T("review.reset"), () => { start = 0; end = dur; Layout_(); }, "ghost", Loc.T("review.resetTip")));
-        trim = new TrimBar(this) { Height = 68, Cursor = Overlay.Cursor(StandardCursorType.Hand) };
+        trim = new TrimBar(this) { Height = 68 };
         inText.HorizontalAlignment = HorizontalAlignment.Left; outText.HorizontalAlignment = HorizontalAlignment.Right; lenText.HorizontalAlignment = HorizontalAlignment.Center;
         var play = Ui.Col(0, Ui.Grid("Auto,Auto,*,Auto", "Auto", (playBtn, 0, 0), (posText, 1, 0), (trimBtns, 3, 0)), trim, new Panel { Margin = new Thickness(0, 3, 0, 0), Children = { inText, lenText, outText } });
         posText.Margin = new Thickness(6, 0, 0, 0); play.Margin = new Thickness(16, 10, 16, 0);
 
         if (kept > 0)
         {
-            var note = Ui.Grid("Auto,*", "Auto", (Ui.Icon("\uE946", 14, "Io"), 0, 0), (Ui.Text(Loc.F("mac.slow.review", kept, Math.Round(t.Fps)) + " " + Loc.T(t.Fps > 30 ? "mac.slow.tip60" : "mac.slow.tip"), 11.5, "TextDim", margin: new Thickness(8, 0, 0, 0), wrap: true), 1, 0));
+            var note = Ui.Grid("Auto,*", "Auto", (Ui.Icon("\uE946", 14, "Io"), 0, 0), (Ui.Text(Loc.F("mac.slow.review", kept, Math.Round(t.Fps)) + " " + Loc.T(t.Fps > 30 ? "mac.slow.tip60" : "mac.slow.tip"), 12, "TextDim", margin: new Thickness(8, 0, 0, 0), wrap: true), 1, 0));
             note.Margin = new Thickness(0, 8, 0, 0); play.Children.Add(note); SlowNote = note;
         }
 
@@ -101,14 +100,17 @@ public sealed class ReviewWindow : Window
 
         // bottom bar
         discardBtn = Ui.Button("\uE74D", Loc.T("common.delete"), Discard, "ghost", Loc.T("review.discardTip"));
-        status.Text = Loc.F("review.folder", S.OutputDir); status.Cursor = Overlay.Cursor(StandardCursorType.Hand);
-        status.PointerPressed += (_, _) => { if (lastSaved != null) Files.Reveal(lastSaved); };
+        // before saving it leads to the folder, afterwards to the file
+        status.Text = Loc.F("review.folder", Ui.Home(S.OutputDir)); ToolTip.SetTip(status, S.OutputDir); status.Cursor = Overlay.Cursor(StandardCursorType.Hand);
+        status.PointerPressed += (_, _) => { if (lastSaved != null) Files.Reveal(lastSaved); else if (!exporting) Files.OpenFolder(S.OutputDir); };
+        folderBtn = Ui.Button("\uED25", null, () => Files.OpenFolder(S.OutputDir), "icon", Loc.T("common.openFolder"));
+        revealBtn = Ui.Button(null, Loc.T("toast.showFolder"), () => Files.Reveal(lastSaved)); revealBtn.IsVisible = false;
         cutlineBtn = Ui.Button("\uE8C6", Loc.T("review.openCutline"), OpenCutline, tip: Loc.T("review.openCutlineTip")); cutlineBtn.IsVisible = cutline != null;
         saveBtn = Ui.Button("\uE74E", Loc.T("common.save"), Save, "accent"); saveBtn.MinWidth = 110;
         var foot = Ui.Grid("Auto,*,Auto", "36", (discardBtn, 0, 0), (new Panel { Margin = new Thickness(14, 0), Children = { status, progress } }, 1, 0),
-            (Ui.Row(8, Ui.Button("\uED25", null, () => Files.OpenFolder(S.OutputDir), "icon", Loc.T("common.openFolder")), cutlineBtn, saveBtn), 2, 0));
+            (Ui.Row(8, folderBtn, revealBtn, cutlineBtn, saveBtn), 2, 0));
         foot.Margin = new Thickness(16, 12, 16, 14);
-        Content = Ui.Grid("*", "44,*,Auto,Auto,Auto", (top, 0, 0), (preview, 0, 1), (play, 0, 2), (card, 0, 3), (foot, 0, 4));
+        Content = Ui.Grid("*", "52,*,Auto,Auto,Auto", (top, 0, 0), (preview, 0, 1), (play, 0, 2), (card, 0, 3), (foot, 0, 4));
 
         timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
         timer.Tick += (_, _) => { pos = player.Position; if (player.Playing && pos >= end - 0.01) { Pause(); Seek(end); return; } Layout_(); };
@@ -204,7 +206,7 @@ public sealed class ReviewWindow : Window
             PointerMoved += (_, e) =>
             {
                 double x = e.GetPosition(this).X;
-                if (w.drag == Drag.None) { Cursor = Overlay.Cursor(Grip(x) == Drag.Head ? StandardCursorType.Hand : StandardCursorType.SizeWestEast); return; }
+                if (w.drag == Drag.None) { Cursor = Overlay.Cursor(Grip(x) == Drag.Head ? StandardCursorType.Arrow : StandardCursorType.SizeWestEast); return; }
                 double t = T(x), least = Math.Min(0.2, w.dur / 4);
                 if (w.drag == Drag.In) w.Seek(w.start = Math.Clamp(t, 0, w.end - least));
                 else if (w.drag == Drag.Out) w.Seek(w.end = Math.Clamp(t, w.start + least, w.dur));
@@ -236,8 +238,10 @@ public sealed class ReviewWindow : Window
 
     void OnKey(object s, KeyEventArgs e)
     {
+        if (TitleBar.ListOpen(this)) return;   // the open list takes Esc and the arrow keys
         bool cmd = Ui.Cmd(e.KeyModifiers), typing = nameBox.IsKeyboardFocusWithin;
         if (cmd && e.Key == Key.W) { Close(); e.Handled = true; return; }
+        if (cmd && e.Key == Key.M) { WindowState = WindowState.Minimized; e.Handled = true; return; }
         if (cmd && e.Key == Key.S) { Save(); e.Handled = true; return; }
         if (typing) { if (e.Key is Key.Enter or Key.Escape) { Focus(); e.Handled = true; } return; }
         if (cmd) return;
@@ -268,6 +272,8 @@ public sealed class ReviewWindow : Window
         quality.IsEnabled = f.Id != "png";   // PNG is a lossless single frame
     }
 
+    Task running = Task.CompletedTask;   // the export, until it has cleaned up
+
     async Task<string> Export(string force = null)
     {
         if (exporting) return null;
@@ -277,10 +283,13 @@ public sealed class ReviewWindow : Window
         var o = new ExportOptions { Format = f.Id, Quality = TagOf(quality) ?? "high", Resolution = TagOf(resolution) ?? "orig", Start = start, End = end, FramePos = pos, Encoder = (S.Encoder == "auto" ? S.DetectedEncoder : S.Encoder) == "vt" ? "vt" : "x264" };
         var name = string.IsNullOrWhiteSpace(nameBox.Text) ? take.DefaultName : nameBox.Text.Trim();
         if (f.Id == "png") name += Loc.F("file.frameSuffix", pos.ToString("0.0", Loc.Culture));
-        exporting = true; cts = new CancellationTokenSource(); UiBusy(true);
+        exporting = true; cts = new CancellationTokenSource(); UiBusy(true); ToolTip.SetTip(status, null);
+        var done = new TaskCompletionSource(); running = done.Task;
+        string path = null; bool whole = false;
+        void Drop() { if (path != null && !whole) try { File.Delete(path); } catch { } }   // half a file is no recording
         try
         {
-            string path = Exporter.UniquePath(S.OutputDir, name, f.Ext);
+            path = Exporter.UniquePath(S.OutputDir, name, f.Ext);
             var sw = Stopwatch.StartNew();
             string mode = Loc.T(o.Quality == "copy" && f.Id is "mp4" or "mkv" or "mov" ? "review.savingFast" : o.Encoder == "vt" ? "review.encodingGpu" : "review.encodingCpu");
             status.Text = mode + "…";
@@ -290,20 +299,32 @@ public sealed class ReviewWindow : Window
                 progress.Value = p; double el = sw.Elapsed.TotalSeconds;
                 status.Text = $"{mode}  {Loc.F("review.percent", p * 100)}{(p > 0.02 && el > 1 ? "  ·  " + Loc.F("review.eta", Math.Max(0, el / p - el)) : "")}";
             }), cts.Token);
-            savedAny = true; lastSaved = path;
+            whole = true;
+            // one frame isn't the recording: closing still asks
+            if (f.Id != "png") savedAny = true;
+            lastSaved = path; revealBtn.IsVisible = true; folderBtn.IsVisible = false;
             long size = new FileInfo(path).Length; double secs = Math.Max(0.05, o.End - o.Start);
-            status.Text = "✓ " + Loc.F("review.saved", Path.GetFileName(path), size / 1048576.0, size * 8 / secs / 1e6, sw.Elapsed.TotalSeconds);
+            status.Text = "✓ " + Loc.F("review.saved", Path.GetFileName(path), size / 1048576.0);
+            ToolTip.SetTip(status, Loc.F("mac.review.savedMore", Ui.Home(path), size * 8 / secs / 1e6, sw.Elapsed.TotalSeconds));
+            App.Me.ReviewsChanged();
             Log.Write($"Saved {path} ({sw.Elapsed.TotalSeconds:0.0} s)");
             return path;
         }
-        catch (OperationCanceledException) { status.Text = Loc.T("review.cancelled"); return null; }
-        catch (Exception ex) { Log.Write("Export: " + ex.Message); status.Text = Loc.T("review.saveFailed"); await Dialog.Show(this, Loc.T("review.saveFailed"), ex.Message); return null; }
-        finally { exporting = false; UiBusy(false); }
+        catch (OperationCanceledException) { status.Text = Loc.T("review.cancelled"); Drop(); return null; }
+        catch (Exception ex) { Log.Write("Export: " + ex.Message); Drop(); status.Text = Loc.T("review.saveFailed"); await Dialog.Show(this, Loc.T("review.saveFailed"), ex.Message); return null; }
+        finally { exporting = false; UiBusy(false); done.TrySetResult(); }
     }
 
     void UiBusy(bool b) { progress.Value = 0; progress.IsVisible = b; saveBtn.IsEnabled = discardBtn.IsEnabled = format.IsEnabled = cutlineBtn.IsEnabled = !b; }
 
-    async void Save() { var path = await Export(); if (path != null) await ShotToast.Recording(path, Math.Max(0.05, end - start), take.HasVideo); }
+    async void Save() => await SaveNow();
+
+    async Task<string> SaveNow(string force = null)
+    {
+        var path = await Export(force);
+        if (path != null) _ = ShotToast.Recording(path, Math.Max(0.05, end - start), take.HasVideo);
+        return path;
+    }
 
     async void OpenCutline()
     {
@@ -316,7 +337,7 @@ public sealed class ReviewWindow : Window
 
     async void Discard()
     {
-        if (!savedAny && !await Dialog.Show(this, Loc.T("review.discardTitle"), Loc.T("review.discardText"), Loc.T("common.delete"), Loc.T("common.cancel"))) return;
+        if (!savedAny && !await Dialog.Show(this, Loc.T("review.discardTitle"), Loc.T("review.discardText"), Loc.T("common.delete"), Loc.T("common.cancel"), danger: true)) return;
         closeNow = true; Close();
     }
 
@@ -333,15 +354,29 @@ public sealed class ReviewWindow : Window
     public bool Saved => savedAny && !exporting;
 
     bool asking;
-    /// <summary>Asks if something would be lost; true if the window is closed now.</summary>
+    /// <summary>
+    /// Asks if something would be lost; true if the window is closed now. A recording that isn't saved is only given up by "Don't Save"
+    /// (or Delete): a cancelled or failed export leaves the window open.
+    /// </summary>
     public async Task<bool> TryClose()
     {
         if (asking) return false;
         asking = true;
         try
         {
-            if (exporting) { if (!await Dialog.Show(this, Loc.T("review.busyTitle"), Loc.T("review.busyText"), Loc.T("common.close"), Loc.T("review.wait"))) return false; cts?.Cancel(); }
-            else if (!savedAny && !await Dialog.Show(this, Loc.T("review.unsavedTitle"), Loc.T("review.unsavedText"), Loc.T("review.deleteClose"), Loc.T("common.cancel"))) return false;
+            if (exporting)
+            {
+                if (!await Dialog.Show(this, Loc.T("review.busyTitle"), Loc.T("review.busyText"), Loc.T("mac.review.stopSaving"), Loc.T("review.wait"), danger: true)) return false;
+                cts?.Cancel();
+                await running;   // it may also have finished in the meantime
+            }
+            if (!savedAny)
+                switch (await Dialog.Choose(this, Loc.T("review.unsavedTitle"), Loc.T("review.unsavedText"), Loc.T("common.save"), Loc.T("common.cancel"), Loc.T("mac.review.dontSave")))
+                {
+                    case Answer.No: return false;
+                    // "this frame" as PNG would not save the recording
+                    case Answer.Yes: if (await SaveNow(Format is { Id: "png" } ? "mp4" : null) == null || !savedAny) return false; break;
+                }
             closeNow = true; Close(); return true;
         }
         finally { asking = false; }
@@ -357,11 +392,14 @@ public sealed class ReviewWindow : Window
 #if LOCAL_TESTS
     internal bool SlowNoteShown => SlowNote is { IsVisible: true };
     internal Player View => player;
+    internal string TakeFolder => take.Dir;
     internal (double start, double end, double pos) Range => (start, end, pos);
     internal void TestTrim(double a, double b) { start = a; end = b; Seek(a); }
     internal Task<string> TestExport(string fmt, string q) { format.SelectedItem = ((List<FormatInfo>)format.ItemsSource).First(f => f.Id == fmt); Select(quality, q); return Export(); }
     internal void TestToggle() => Toggle();
     internal void TestSeek(double t) => Seek(t);
     internal string StatusText => status.Text;
+    internal bool Exporting => exporting;
+    internal bool RevealShown => revealBtn.IsVisible && !folderBtn.IsVisible;
 #endif
 }

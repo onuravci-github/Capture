@@ -110,7 +110,7 @@ public partial class App : Application
 
 #if LOCAL_TESTS
     internal NativeMenu TestMenu;
-    internal string TestMenuText => string.Join(" | ", TestMenu.Items.OfType<NativeMenuItem>().Where(i => i.IsVisible).Select(i => i.Header + (i.IsEnabled ? "" : " (off)")));
+    internal string TestMenuText => string.Join(" | ", TestMenu.Items.OfType<NativeMenuItem>().Where(i => i.IsVisible).Select(i => i.Header + (i.Gesture is { } g ? "   " + Hotkey.Show(Hotkey.From(g.KeyModifiers, g.Key, Enum.Parse<Avalonia.Input.PhysicalKey>(g.Key.ToString()))) : "") + (i.IsEnabled ? "" : " (off)")));
     internal void TestStart(Settings s) { S = s; s.FillDefaults(); TestMenu = BuildMenu(); StateChanged += TrayState; TrayState(); tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; Engine.Stopped += (c, m) => Dispatcher.UIThread.Post(() => CaptureEnded(c, m)); Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", "")); Engine.Slow += (f, n) => Dispatcher.UIThread.Post(() => TooSlow(f, n)); }
     internal ReviewWindow LastReview => reviews.LastOrDefault();
     internal PillWindow Pill => pill;
@@ -180,7 +180,7 @@ public partial class App : Application
         _ = Permissions.Check();
     }
 
-    NativeMenuItem appSettings, miStop, miAbort, miStart, miAudio, miShot, miOpen, miSettings, miFolder, miHub, miQuit;
+    NativeMenuItem appSettings, miStop, miAbort, miStart, miAudio, miShot, miOpen, miSettings, miFolder, miHub, miQuit, miUnsaved;
 
     static NativeMenuItem MenuItem(Action act) { var i = new NativeMenuItem(); i.Click += (_, _) => act(); return i; }
     void OpenSettings() { ShowMain(); main?.OpenSettings(); }
@@ -195,10 +195,22 @@ public partial class App : Application
         (miStart = MenuItem(() => _ = StartRecording(null, null))), (miAudio = MenuItem(() => _ = StartRecording(SourceKind.Audio, null))),
         (miShot = MenuItem(async () => { await Task.Delay(300); await TakeScreenshot(); })),
         new NativeMenuItemSeparator(),
+        (miUnsaved = MenuItem(ShowUnsaved)),
         (miOpen = MenuItem(ShowMain)), (miSettings = MenuItem(OpenSettings)), (miFolder = MenuItem(() => Files.OpenFolder(S.OutputDir))),
         new NativeMenuItemSeparator(),
         (miHub = MenuItem(Files.OpenHub)), (miQuit = MenuItem(Quit)),
     };
+
+    /// <summary>Without a Dock icon a window behind others is hard to find again.</summary>
+    void ShowUnsaved()
+    {
+        if (reviews.LastOrDefault(r => !r.Saved) is not { } w) return;
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
+    }
+
+    /// <summary>A recording was saved, or its window closed.</summary>
+    public void ReviewsChanged() => TrayState();
 
     bool? iconShowsRec;
     void TrayState()
@@ -207,7 +219,9 @@ public partial class App : Application
         bool rec = Session != null;
         void Set(NativeMenuItem i, string text, string key = null, bool shown = true, bool on = true)
         {
-            i.Header = string.IsNullOrEmpty(key) ? text : text + "   " + Hotkey.Show(key);
+            // the shortcut in a column of its own; keys that a menu can't show stay in the text
+            var g = Hotkey.Gesture(key);
+            i.Gesture = g; i.Header = g != null || string.IsNullOrEmpty(key) ? text : text + "   " + Hotkey.Show(key);
             i.IsVisible = shown; i.IsEnabled = on;
         }
         Set(miStop, Loc.T("mac.tray.stop"), S.HotkeyToggle, rec, !Busy);
@@ -215,6 +229,7 @@ public partial class App : Application
         Set(miStart, Loc.T("tray.start"), S.HotkeyToggle, !rec, !Busy);
         Set(miAudio, Loc.T("tray.audio"), S.HotkeyAudio, !rec, !Busy);
         Set(miShot, Loc.T("tray.shot"), S.HotkeyShot, !rec, !Busy);
+        Set(miUnsaved, Loc.T("mac.tray.unsaved"), null, reviews.Any(r => !r.Saved));
         Set(miOpen, Loc.T("tray.open"), S.HotkeyShow);
         Set(miSettings, Loc.T("tray.settings"));
         Set(miFolder, Loc.T("common.openFolder"));
@@ -404,7 +419,7 @@ public partial class App : Application
             CloseIndicators();
             var rv = new ReviewWindow(take, sess.Kept);
             reviews.Add(rv);
-            rv.Closed += (_, _) => reviews.Remove(rv);
+            rv.Closed += (_, _) => { reviews.Remove(rv); TrayState(); };
             rv.Show(); rv.Activate();
             if (sess.Problem != null) Notify(Loc.T("toast.warnTitle"), sess.Problem, true);
         }
@@ -462,7 +477,7 @@ public partial class App : Application
         if (quitting) return;
         if (Session != null)
         {
-            if (!await Dialog.Show(null, Loc.T("mac.quit.recTitle"), Loc.T("mac.quit.recText"), Loc.T("mac.quit.recOk"), Loc.T("common.cancel"))) return;
+            if (!await Dialog.Show(null, Loc.T("mac.quit.recTitle"), Loc.T("mac.quit.recText"), Loc.T("mac.quit.recOk"), Loc.T("mac.keepRecording"), danger: true)) return;
             await AbortRecording();
         }
         foreach (var r in reviews.ToList()) { r.Activate(); if (!await r.TryClose()) return; }   // the user wants to save first
