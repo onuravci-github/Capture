@@ -18,10 +18,12 @@ namespace Capture;
 ///   --enginetest=folder   protocol client, recording, sound alignment, every export format, texts, shortcuts
 ///   --shots=folder        opens and uses every screen, checks it and saves pictures (language: --lang=en|tr; --part=main|close|editor: only that)
 ///   --windowtest=folder   (on a Mac, with real windows) the window buttons stand in the middle of the title bar, clicks in the bar arrive
+///   --motiontest=folder   (on a rented Mac) the real engine records a moving window, MotionTest.cs
+///   --checkmotion=folder  checks such a recording again
 ///   --checkhelper=folder  checks the files written by  capture-helper --selftest folder  (on a Mac)
 /// CREAPS_DATA_DIR must be set to an empty folder.
 /// </summary>
-static class MacTests
+static partial class MacTests
 {
     public static readonly List<MacDisplay> FakeDisplays = [new(1, 0, true, new Rect(0, 0, 1512, 982), 2), new(2, 1, false, new Rect(1512, -98, 1920, 1080), 1)];
     static int fail, ok;
@@ -31,14 +33,14 @@ static class MacTests
     {
         code = 0;
         string V(string k) => args.FirstOrDefault(a => a.StartsWith(k))?[k.Length..];
-        string engine = V("--enginetest="), shots = V("--shots="), helper = V("--checkhelper="), windows = V("--windowtest=");
-        if (engine == null && shots == null && helper == null && windows == null) return false;
+        string engine = V("--enginetest="), shots = V("--shots="), helper = V("--checkhelper="), windows = V("--windowtest="), motion = V("--motiontest="), motionFile = V("--checkmotion=");
+        if (engine == null && shots == null && helper == null && windows == null && motion == null && motionFile == null) return false;
         if (AppPaths.Override == null) { Console.WriteLine("CREAPS_DATA_DIR must be set"); code = 2; return true; }
         Loc.Init(V("--lang=") ?? "en");
         MacNative.TestDisplays = FakeDisplays; MacNative.TestMouse = new Point(700, 500); ShotToast.NoAutoHide = true;
         Engine.TestHelper = (Environment.ProcessPath, "--fakehelper");
         if (Loc.Lang == "tr") Files.TestCutline = "/Applications/Cutline.app";   // one language with, one without the Cutline button
-        try { if (helper != null) CheckHelper(helper); else if (engine != null) EngineTests(engine).GetAwaiter().GetResult(); else if (windows != null) RealWindows(windows); else Shots(shots, V("--part=")); } catch (Exception x) { Check("no exception", false, x); }
+        try { if (helper != null) CheckHelper(helper); else if (engine != null) EngineTests(engine).GetAwaiter().GetResult(); else if (windows != null) RealWindows(windows); else if (motion != null) Motion(motion, V("--helper=")); else if (motionFile != null) Check("usable, every second moves", CheckMotion(motionFile, "file")); else Shots(shots, V("--part=")); } catch (Exception x) { Check("no exception", false, x); }
         Engine.Restart();
         Check("no text is missing", Loc.MissingKeys.Count == 0, string.Join(", ", Loc.MissingKeys));
         Console.WriteLine($"{ok} passed, {fail} failed");
@@ -161,16 +163,17 @@ static class MacTests
     static void CheckHelper(string dir)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "report.json")));
-        var all = doc.RootElement.EnumerateArray().ToList(); int n = 0;
+        var all = doc.RootElement.EnumerateArray().ToList();
+        // what only a busy machine can spoil: one of the tries has to be right. Everything else must be right in every one
+        var speed = new List<(string test, string what, bool good)>();
         foreach (var r in all)
         {
-            n++;
             double N(string k) => Engine.Number(r, k);
             var src = Engine.List(r, "sources").ToList(); double P(string k) => Engine.Number(src[0], k);
-            string name = Engine.Text(r, "test"); int fps = (int)N("fps"), rate = (int)N("rate"), round = (int)N("round"), stride = (int)N("stride"), slots = (int)N("slots"), written = (int)N("written");
+            string test = Engine.Text(r, "test"), name = Engine.Text(r, "folder"); int fps = (int)N("fps"), rate = (int)N("rate"), round = (int)N("round"), stride = (int)N("stride"), slots = (int)N("slots"), written = (int)N("written");
             Console.WriteLine($"INFO  {name}: {fps} fps, encoder {Engine.Text(r, "encoder")} ({(Engine.Flag(r, "hardware") ? "hardware" : "software")}), one picture handed over in {N("writeMs")} ms (worst {N("writeMsWorst")}), painted or copied in {N("paintMs")} ms (worst {N("paintMsWorst")}), encoder full for up to {N("busyMsWorst")} ms ({N("busyTicks")} times), writer stood still {N("stallMs")} ms, test stood still {N("feedGapMs")} ms");
             Console.WriteLine($"INFO  {name}: offered {P("offered")}, shown {P("shown")}, pushed out {P("pushedOut")}, passed over {P("passedOver")}, left {P("left")}; places {slots}, written {written} ({N("repeated")} repeated), skipped {N("skipped")}, longest gap {N("longestGap")}; first {P("firstTime"):0.000}, last {P("lastTime"):0.000}, start {N("origin"):0.000}");
-            if (name == "easy" && n < all.Count) { Console.WriteLine("INFO  easy: something was missing, the next try counts"); continue; }
+            Console.WriteLine($"INFO  {name}: up to {N("waitingMost")} pictures waited for the encoder, {N("waitedMsWorst")} ms at most; {N("finishMs")} ms to write the rest after the end");
 
             var v = Path.Combine(dir, name, "video.mov"); var audio = Engine.List(r, "audio").FirstOrDefault();
             Check(name + ": size", Ff.ProbeSize(v) == ((int)N("width"), (int)N("height")), Ff.ProbeSize(v));
@@ -185,7 +188,7 @@ static class MacTests
             Check(name + ": all on the grid of the frame rate", places.All(p => Math.Abs(p - Math.Round(p)) < 0.05) && at.Zip(at.Skip(1), (x, y) => y > x).All(x => x) && at[0] == 0 && at[^1] == slots - 1, $"{at[0]}…{at[^1]} of {slots}");
             Check(name + ": as many pictures as reported", at.Count == written && slots == written + N("skipped"), $"{at.Count} / {written}");
             var keys = places.Where((_, k) => packets[k][1].StartsWith('K')).Append(slots).ToList();
-            Check(name + ": a key frame at least every second or so", keys.Zip(keys.Skip(1), (x, y) => (y - x) / fps).Max() < 1.3, keys.Count - 1);
+            double apart = keys.Zip(keys.Skip(1), (x, y) => (y - x) / fps).Max();
 
             // where the white bar stands tells when a picture was made: compare with the place it got in the video
             var rows = Raw($"-i {Ff.Q(v)} -vf \"crop={round * stride}:2:0:240,format=gray\" -fps_mode passthrough -f rawvideo -"); int width = round * stride;
@@ -206,13 +209,13 @@ static class MacTests
             Check(name + ": no picture comes too late", behind <= 52 + N("feedGapMs"), $"{behind:0} ms");
             // a gap may only be longer than the even step when the whole Mac stood still (our timer didn't run); a full encoder is no excuse
             double gap = at.Zip(at.Skip(1), (x, y) => y - x).DefaultIfEmpty(slots).Max() * 1000.0 / fps;
-            Check(name + ": missing pictures are spread evenly", gap <= 400 + N("stallMs"), $"longest gap {gap:0} ms, writer stood still up to {N("stallMs")} ms");
-            // counting losses isn't enough, the recording must be usable: different pictures in every full second (what comes after the last one is
-            // only a few places long). With a hardware encoder, as in nearly every Mac: nearly all. Without one the slowest Mac we test on counts:
-            // 4 slow cores that draw, copy and encode, and it varies; about two thirds of what "every 2nd picture" gives
-            bool hard = Engine.Flag(r, "hardware"); int need = hard || name == "easy" ? rate * 9 / 10 : name switch { "one" => 24, "two" => 20, _ => 10 };
-            var full = perSecond.Take(slots / fps).ToList(); if (full.Count > 1 && name != "easy") full.RemoveAt(0);   // the encoder may need a moment to start
-            Check(name + $": usable, at least {need} different pictures in every second (limit for {(hard ? "a hardware" : "a software")} encoder)", full.Count > 0 && full.Min() >= need, string.Join(", ", full));
+            bool even = gap <= 400 + N("stallMs");
+            // counting losses isn't enough, the recording must be usable: different pictures in every full second, the first one too (what comes
+            // after the last one is only a few places long). With a hardware encoder, as in nearly every Mac: nearly all. Without one what the
+            // slowest Mac we test on can do (SelfTest.enough)
+            bool hard = Engine.Flag(r, "hardware"); int need = hard || test == "easy" ? rate * 9 / 10 : Math.Max(10, (int)N("need"));
+            var full = perSecond.Take(slots / fps).ToList(); bool usable = full.Count > 0 && full.Min() >= need, lost = test == "easy" && !(at.Count == slots && P("pushedOut") + P("passedOver") == 0 && distinct >= P("shown") - 1);
+            speed.Add((test, $"{name}: {string.Join(", ", full)} different pictures in the seconds ({need} needed, {(hard ? "hardware" : "software")} encoder), longest gap {gap:0} ms (400 + {N("stallMs")} standstill allowed), key frames up to {apart:0.00} s apart{(test == "easy" ? $", {P("pushedOut") + P("passedOver")} lost" : "")}", usable && even && apart < 1.3 && !lost));
 
             // colours: what a player shows, which goes by the marks in the file, is what was on the screen
             var marks = Probe(v, "-show_entries stream=color_range,color_space,color_transfer,color_primaries").Split(',');
@@ -221,14 +224,13 @@ static class MacTests
             string Colour(int from, int to) => Enumerable.Range(from, to - from).GroupBy(x => (line[x * 3], line[x * 3 + 1], line[x * 3 + 2])).MaxBy(g => g.Count()).Key.ToString();
             bool Near(string found, int red, int green, int blue) { var c = found.Trim('(', ')').Split(',').Select(int.Parse).ToArray(); return Math.Abs(c[0] - red) <= 6 && Math.Abs(c[1] - green) <= 6 && Math.Abs(c[2] - blue) <= 6; }
             bool line2 = line.Length >= across * 3; string first = line2 ? Colour(0, width) : ""; Check(name + ": the right red", line2 && Near(first, 230, 51, 64), first);
-            if (name == "two")
+            if (test == "two")
             {
-                string second = line2 ? Colour(width, across) : ""; Check("two: the right blue from the other display", line2 && Near(second, 51, 102, 230), second);
+                string second = line2 ? Colour(width, across) : ""; Check(name + ": the right blue from the other display", line2 && Near(second, 51, 102, 230), second);
                 // the small display stands at 640,120 and is 320x240: black above and below it, straight edges
                 var frame = Raw($"-ss 1 -i {Ff.Q(v)} -vf format=gray -frames:v 1 -f rawvideo -"); bool Black(int x, int y) => frame[y * across + x] < 12;
-                Check("two: each display in its place", frame.Length == across * 480 && Black(700, 60) && Black(700, 112) && !Black(700, 126) && !Black(646, 240) && !Black(954, 240) && !Black(700, 354) && Black(700, 368) && !Black(300, 10));
+                Check(name + ": each display in its place", frame.Length == across * 480 && Black(700, 60) && Black(700, 112) && !Black(700, 126) && !Black(646, 240) && !Black(954, 240) && !Black(700, 354) && Black(700, 368) && !Black(300, 10));
             }
-            if (name == "easy") Check("easy: no picture is lost", at.Count == slots && P("pushedOut") + P("passedOver") == 0 && distinct >= P("shown") - 1, $"{distinct} different pictures, {P("shown")} shown, {P("offered")} offered in {n - all.Count(x => Engine.Text(x, "test") != "easy")} tries");
 
             // sound: a tone from 0.5 s after the start, silent from 1.3 to 2 s
             var caf = Path.Combine(dir, name, "sys.caf"); double delay = Engine.Number(audio, "delay");
@@ -236,6 +238,11 @@ static class MacTests
             var mixed = TakeFiles.MixAsync(Path.Combine(dir, name), [(caf, delay)], N("duration")).Result; double heard = Onset(mixed), should = 0.5 - offset;
             Check(name + ": the sound starts with its picture", Math.Abs(heard - should) < 0.02, $"heard at {heard:0.000} s, made at {should:0.000} s, delay {delay:0.000}");
             var png = Path.Combine(dir, name + ".png"); Ff.RunAsync($"-y -ss 1 -i {Ff.Q(v)} -frames:v 1 -update 1 {Ff.Q(png)}").Wait(); Check(name + ": picture", File.Exists(png));
+        }
+        foreach (var g in speed.GroupBy(x => x.test))
+        {
+            foreach (var x in g) Console.WriteLine($"INFO  speed {(x.good ? "enough" : "NOT enough")}, {x.what}");
+            Check(g.Key + (g.Key == "easy" ? ": no picture is lost" : ": usable, pictures spread evenly, key frames every second"), g.Any(x => x.good), $"{g.Count(x => x.good)} of {g.Count()} tries");
         }
         Check("all recordings are there", new[] { "one", "two", "full", "easy" }.All(k => all.Any(r => Engine.Text(r, "test") == k)));
     }

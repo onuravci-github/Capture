@@ -38,8 +38,10 @@ of the display), `window` (id), `fps`, `kbps`, `cursor`, `mic`, `micId` (empty =
 - The pictures are 420v (8 bit, video range) all the way from the screen to the encoder, also when several displays are put together. The file is marked as BT.709.
 - `stop` also has `report`: `encoder`, `hardware`, `writeMs`, `writeMsWorst` (handing a picture over to AVAssetWriter), `busyTicks`,
   `busyMsWorst` (the encoder took no more pictures), `paintMs`, `paintMsWorst` (several displays in one picture, or a copy for the software encoder), `stallMs` (the longest
-  time the writer itself did not run), `slots` = `written` + `skipped`, `repeated`, `longestGap` (slots), `origin` and per source `offered` = `shown` +
+  time the writer itself did not run), `waitingMost`, `waitedMsWorst` (pictures waiting for the encoder), `finishMs` (writing the rest after the end),
+  `newPerSecond` (different pictures in every second), `slots` = `written` + `skipped`, `repeated`, `longestGap` (slots), `origin` and per source `offered` = `shown` +
   `pushedOut` (the writer was late) + `passedOver` (more pictures than places in the video) + `left` (after the end), `firstTime`, `lastTime` (Mac clock, seconds).
+- Pictures wait in memory (up to 5 s or 384 MB) while the encoder is busy, so a slow start costs nothing. `stop` writes the rest, which can take some seconds, 50 at most.
 - A Mac that can't keep up leaves out every 2nd, 3rd… picture: those that are written are evenly spread and at their right time, and the length stays right.
 - `source` `audio`: `width` and `height` are 0 and `stop` answers with `audio` only. `delays` in `start` has only the tracks whose first sound has arrived.
 - `delay`: seconds from the first video frame to the start of the sound (negative: the sound started earlier).

@@ -47,6 +47,12 @@ jobs:
         if: always()
         timeout-minutes: 4
         run: CREAPS_DATA_DIR="$RUNNER_TEMP/d4" ./test-app/Capture --windowtest="$RUNNER_TEMP/windows"
+      # the check that decides: a moving window recorded by the real engine. Only if macOS refuses the permission it ends without a result
+      - name: Real recording of something that moves
+        if: always()
+        timeout-minutes: 6
+        run: |
+          CREAPS_DATA_DIR="$RUNNER_TEMP/d5" ./test-app/Capture --motiontest="$RUNNER_TEMP/motion" --helper="$HOME/Applications/Capture.app/Contents/Helpers/capture-helper"
       # GitHub's empty virtual Mac may or may not allow screen recording: this step only shows what happens, it can't fail the job
       - name: The real engine on this virtual Mac
         if: always()
@@ -75,6 +81,7 @@ jobs:
           path: |
             ${{ runner.temp }}/shots
             ${{ runner.temp }}/windows
+            ${{ runner.temp }}/motion
             ${{ runner.temp }}/helper
             ${{ runner.temp }}/real
             ${{ runner.temp }}/x

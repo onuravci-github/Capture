@@ -328,8 +328,8 @@ struct Pacer {
 
     init(fps: Int) { self.fps = Int64(fps) }
 
-    /// `due`: the newest slot whose time has come. Nil: nothing to write yet.
-    mutating func take(due: Int64) -> Int64? {
+    /// `due`: the newest slot whose time has come. `fullness`: how much of the room for waiting pictures is used (0…1). Nil: nothing to do yet.
+    mutating func take(due: Int64, fullness: Double) -> Int64? {
         guard due >= next else { return nil }
         if due - next > 2 {
             // once can be a hiccup; twice within a second means that it can't keep up
@@ -340,10 +340,13 @@ struct Pacer {
             trouble = due
             calmFrom = due + Int64(patience * Double(fps))
             next = due
-        } else if step > 1 && due >= calmFrom {
+        } else if step > 1 && due >= calmFrom && fullness < 0.25 {
             step -= 1
             calmFrom = due + Int64(patience * Double(fps))
         }
+        // more than half full: thin out early and evenly, so that it never overflows and the end of the recording needn't wait long
+        let least = min(1 + Int64(max(0, fullness - 0.5) * 8), max(1, fps / 5))
+        if step < least { step = least; calmFrom = due + Int64(patience * Double(fps)) }
         let slot = next
         next = slot + step
         return slot
@@ -456,6 +459,9 @@ enum EncoderInfo {
 /// AVAssetWriter drives the encoder. Encoders may hold back pictures before they give out the first one (Apple's software encoder does,
 /// without a limit): AVAssetWriter knows how many it needs and says through isReadyForMoreMediaData when it has enough. A limit of our own
 /// on pictures in the encoder once starved it: it waited for more, and nothing came out until the end.
+///
+/// Pictures are chosen at their time and wait in `jobs` until the encoder takes them. A software encoder can stand still for seconds, most
+/// of all at the start; without the queue those pictures, the beginning of the recording, would be lost.
 final class VideoTrack: @unchecked Sendable {
     let url: URL
     let width: Int, height: Int, fps: Int
@@ -478,6 +484,14 @@ final class VideoTrack: @unchecked Sendable {
     private var end: CMTime?
     private var problem: String?
     private var reported = false, saidSlow = false
+    private struct Job { let slot: Int64; let buffer: CVPixelBuffer; let fresh: Bool; let since: Double }
+    private var jobs: [Job] = []              // oldest first
+    private var held = 0                      // bytes of the pictures in `jobs`
+    private let pictureBytes: Int
+    /// Enough for about 4 s of full HD at 30 fps, less on a Mac with little memory.
+    private static let room = min(384 << 20, max(128 << 20, Int(ProcessInfo.processInfo.physicalMemory / 16)))
+    private var mostJobs = 0, longestWait = 0.0, finishTime = 0.0, newPerSecond: [Int] = []
+    private var lastChosen: Int64 = -1
     private var prepared: (numbers: [Int], buffer: CVPixelBuffer)?
     private var lastSlot: Int64 = -1, longestGap: Int64 = 0
     private var written = 0, repeated = 0, paints = 0
@@ -514,6 +528,7 @@ final class VideoTrack: @unchecked Sendable {
         url = URL(fileURLWithPath: folder).appendingPathComponent("video.mov")
         self.width = width; self.height = height; self.fps = fps; self.sources = sources
         pacer = Pacer(fps: fps)
+        pictureBytes = width * height * 3 / 2
         encoder = EncoderInfo.ask(width, height)
         covered = sources.reduce(0) { $0 + Int($1.place.width) * Int($1.place.height) } >= width * height
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -558,11 +573,12 @@ final class VideoTrack: @unchecked Sendable {
     private func tick() {
         let now = VideoTrack.clock
         longestStall = max(longestStall, now - lastTick)
+        let before = written
         // a little behind the clock, so that every picture that belongs to a slot has arrived
         let behind = CMTime(seconds: max(0.02, 2 / Double(fps)), preferredTimescale: 1000)
         fill { CMClockGetTime(CMClockGetHostTimeClock()) - behind }
         lastTick = VideoTrack.clock
-        if input.isReadyForMoreMediaData { busySince = 0 } else {
+        if input.isReadyForMoreMediaData || written > before { busySince = 0 } else {   // it took nothing at all
             busyTicks += 1
             if busySince == 0 { busySince = lastTick }
             longestBusy = max(longestBusy, lastTick - busySince)
@@ -571,52 +587,75 @@ final class VideoTrack: @unchecked Sendable {
         watch()
     }
 
-    /// Writes the slots that are due, as long as the encoder takes them. The clock is read again for each one, because painting takes time.
+    private var fullness: Double { max(Double(jobs.count) / Double(fps * 5), Double(held) / Double(VideoTrack.room)) }
+
+    /// Chooses the pictures that are due and gives the encoder as many as it takes. The clock is read again for each one, because painting
+    /// takes time.
     private func fill(_ clock: () -> CMTime) {
-        if problem == nil && writer.status == .failed { problem = writer.error?.localizedDescription ?? "The video encoder stopped" }
+        drain()
         if let problem = problem {   // a full disk…: say so at once, the app then saves what there is
             if !reported { reported = true; Output.send(["event": "stopped", "code": "encoder", "message": problem]) }
             return
         }
-        while problem == nil && input.isReadyForMoreMediaData {
+        while problem == nil && fullness < 1 {
             var limit = clock()
             if let end = end, limit > end { limit = end }
-            guard let slot = pacer.take(due: newestSlot(at: limit)) else { return }
-            write(slot)
+            guard let slot = pacer.take(due: newestSlot(at: limit), fullness: fullness) else { return }
+            choose(slot)
+            drain()
         }
     }
 
-    private func write(_ slot: Int64) {
+    /// Takes the picture that was on the screen at this slot.
+    private func choose(_ slot: Int64) {
         guard let origin = origin else { return }
         let time = origin + slotTime(slot) + CMTime(value: 1, timescale: CMTimeScale(fps * 2))
         let pictures = sources.compactMap { $0.show(at: time) }
         guard pictures.count == sources.count else { return }
         let numbers = pictures.map { $0.number }
-        let same = prepared?.numbers == numbers
+        let fresh = prepared?.numbers != numbers
         guard let buffer = prepare(pictures, numbers) else { return }
-        let begin = VideoTrack.clock
-        let taken = adaptor.append(buffer, withPresentationTime: slotTime(slot))
-        let took = VideoTrack.clock - begin
-        writeTime += took; worstWrite = max(worstWrite, took)
-        guard taken else { problem = writer.error?.localizedDescription ?? "The video encoder stopped"; return }
-        written += 1; windowWritten += 1
-        if same { repeated += 1 }
-        if lastSlot >= 0 { longestGap = max(longestGap, slot - lastSlot) }
-        lastSlot = slot
+        jobs.append(Job(slot: slot, buffer: buffer, fresh: fresh, since: VideoTrack.clock))
+        if fresh { held += pictureBytes }
+        mostJobs = max(mostJobs, jobs.count)
+        lastChosen = slot
+        windowWritten += 1
+    }
+
+    /// Gives waiting pictures to the encoder, as long as it takes them.
+    private func drain() {
+        if problem == nil && writer.status == .failed { problem = writer.error?.localizedDescription ?? "The video encoder stopped" }
+        while problem == nil, let job = jobs.first, input.isReadyForMoreMediaData {
+            jobs.removeFirst()
+            if job.fresh { held -= pictureBytes }
+            let begin = VideoTrack.clock
+            longestWait = max(longestWait, begin - job.since)
+            guard adaptor.append(job.buffer, withPresentationTime: slotTime(job.slot)) else { problem = writer.error?.localizedDescription ?? "The video encoder stopped"; return }
+            let took = VideoTrack.clock - begin
+            writeTime += took; worstWrite = max(worstWrite, took)
+            written += 1
+            if job.fresh {
+                let second = Int(job.slot) / fps
+                while newPerSecond.count <= second { newPerSecond.append(0) }
+                newPerSecond[second] += 1
+            } else { repeated += 1 }
+            if lastSlot >= 0 { longestGap = max(longestGap, job.slot - lastSlot) }
+            lastSlot = job.slot
+        }
     }
 
     /// The buffer for the encoder. An unchanged picture is not made again.
     private func prepare(_ pictures: [PictureSource.Picture], _ numbers: [Int]) -> CVPixelBuffer? {
         if let prepared = prepared, prepared.numbers == numbers { return prepared.buffer }
-        // one source and a hardware encoder: straight from the screen to the encoder
-        if sources.count == 1 && encoder.hardware { prepared = (numbers, pictures[0].buffer); return pictures[0].buffer }
+        // one source and a hardware encoder that takes it now: straight from the screen to the encoder
+        if sources.count == 1 && encoder.hardware && jobs.isEmpty && input.isReadyForMoreMediaData { prepared = (numbers, pictures[0].buffer); return pictures[0].buffer }
         let begin = VideoTrack.clock
         let first = pictures[0].buffer
         if pool == nil { pool = Pixels.pool(width, height, Pixels.format) }
         guard let pool = pool else { return first }
         var output: CVPixelBuffer?
         if sources.count == 1 {
-            // a software encoder keeps pictures for a while, and the stream has only 8 buffers: give it copies
+            // a software encoder keeps pictures for a while, others wait for it, and the stream has only 8 buffers: make copies
             output = Pixels.copy(first, pool)
         } else if let all = Pixels.new(pool) {
             // several displays in one picture: each one was captured in its final size
@@ -653,15 +692,24 @@ final class VideoTrack: @unchecked Sendable {
             self.end = end
             guard origin != nil else { throw Failure("noFrames", "macOS sent no picture") }
             let last = max(0, newestSlot(at: end))
-            // measured with the clock: a sleep of 2 ms can take 7 on a busy Mac
+            // measured with the clock: a sleep of 2 ms can take 7 on a busy Mac. What still waits is written too; a slow Mac needs some seconds
             let begin = VideoTrack.clock
-            while pacer.next <= last && problem == nil && VideoTrack.clock - begin < 1 {
+            func more(_ seconds: Double) -> Bool { problem == nil && VideoTrack.clock - begin < seconds }
+            while pacer.next <= last && more(45) {
                 fill { end }
                 if pacer.next <= last { Thread.sleep(forTimeInterval: 0.002) }
             }
             // the last slot is always there: it ends the video
-            while lastSlot < last && problem == nil && !input.isReadyForMoreMediaData && VideoTrack.clock - begin < 5 { Thread.sleep(forTimeInterval: 0.002) }
-            if lastSlot < last && problem == nil && input.isReadyForMoreMediaData { write(last) }
+            if lastChosen < last && problem == nil { choose(last) }
+            drain()
+            while !jobs.isEmpty && more(45) { Thread.sleep(forTimeInterval: 0.002); drain() }
+            if jobs.count > 1 {
+                Output.log("video: \(jobs.count - 1) pictures given up, the encoder is too slow")
+                jobs.removeFirst(jobs.count - 1)
+                while !jobs.isEmpty && more(50) { Thread.sleep(forTimeInterval: 0.002); drain() }
+            }
+            jobs.removeAll(); held = 0
+            finishTime = VideoTrack.clock - begin
             sources.forEach { $0.clear() }
             prepared = nil
             return last + 1
@@ -680,7 +728,7 @@ final class VideoTrack: @unchecked Sendable {
     }
 
     func cancel() {
-        queue.sync { timer?.cancel(); timer = nil }
+        queue.sync { timer?.cancel(); timer = nil; jobs.removeAll() }
         if writer.status == .writing { writer.cancelWriting() }
     }
 
@@ -693,6 +741,8 @@ final class VideoTrack: @unchecked Sendable {
             result["busyTicks"] = busyTicks; result["busyMsWorst"] = ms(longestBusy)
             result["paints"] = paints; result["paintMs"] = ms(paintTime / Double(max(1, paints))); result["paintMsWorst"] = ms(worstPaint)
             result["stallMs"] = ms(longestStall)
+            result["waitingMost"] = mostJobs; result["waitedMsWorst"] = ms(longestWait); result["finishMs"] = ms(finishTime)
+            result["newPerSecond"] = newPerSecond
             result["sources"] = sources.map { $0.report }; result["origin"] = origin?.seconds ?? 0
             result["slots"] = slots; result["written"] = written; result["repeated"] = repeated; result["skipped"] = slots - Int64(written)
             result["longestGap"] = longestGap
@@ -1016,8 +1066,9 @@ enum SelfTest {
 
     /// Like a real screen: every picture shows where the white bar is at that very moment and carries the time it was made, however late
     /// this program gets to run. `rate` new pictures a second for `seconds`; the sound comes from a thread of its own.
-    static func record(_ name: String, into folder: String, places: [CGRect], fps: Int, rate: Int, seconds: Double) throws -> [String: Any] {
-        let sub = (folder as NSString).appendingPathComponent(name)
+    static func record(_ name: String, attempt: Int, into folder: String, places: [CGRect], fps: Int, rate: Int, seconds: Double) throws -> [String: Any] {
+        let own = attempt > 1 ? "\(name)-\(attempt)" : name
+        let sub = (folder as NSString).appendingPathComponent(own)
         try? FileManager.default.removeItem(atPath: sub)
         try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
         // drawn beforehand, so that the test itself costs nothing while it runs; the bar is back at the left after `round` pictures
@@ -1074,7 +1125,7 @@ enum SelfTest {
         track.inbox.sync {}
         let duration = try track.finish(at: end)
         var result = track.report(slots: Int64((duration * Double(fps)).rounded()))
-        result["test"] = name; result["fps"] = fps; result["rate"] = rate; result["round"] = round; result["stride"] = stride; result["width"] = track.width; result["height"] = track.height
+        result["test"] = name; result["try"] = attempt; result["folder"] = own; result["fps"] = fps; result["rate"] = rate; result["round"] = round; result["stride"] = stride; result["width"] = track.width; result["height"] = track.height
         result["duration"] = duration
         result["begin"] = begin.seconds; result["wall"] = (end - (track.origin ?? begin)).seconds   // how long it really took
         result["feedGapMs"] = (late * 1000).rounded()
@@ -1083,23 +1134,54 @@ enum SelfTest {
         return result
     }
 
+    /// Different pictures that every full second must have with a software encoder. The slowest Mac we test on: 4 slow cores that draw, copy
+    /// and encode, and a speed that changes from minute to minute. With a hardware encoder MacTests.cs wants nearly all of them.
+    static let enough = ["one": 24, "two": 20, "full": 10]
+
+    /// Right after a build the Mac is still busy: waits until it is calm, at most a minute in all.
+    private static var patience = 60.0
+    static func calm() {
+        let begin = VideoTrack.clock, limit = Double(ProcessInfo.processInfo.activeProcessorCount) * 0.6
+        var load = [0.0, 0.0, 0.0]
+        getloadavg(&load, 3)
+        let before = load[0]
+        while load[0] > limit && VideoTrack.clock - begin < patience { Thread.sleep(forTimeInterval: 1); getloadavg(&load, 3) }
+        let waited = VideoTrack.clock - begin
+        patience = max(0, patience - waited)
+        Output.log(String(format: "load %.2f, after %.0f s %.2f (calm: %.2f)", before, waited, load[0], limit))
+    }
+
+    /// Up to three tries where only the speed can fail; every one is in the report and all else is checked in every one.
+    static func tries(_ name: String, into folder: String, places: [CGRect], fps: Int, rate: Int, seconds: Double) throws -> [[String: Any]] {
+        var all: [[String: Any]] = []
+        for attempt in 1...3 {
+            calm()
+            var result = try record(name, attempt: attempt, into: folder, places: places, fps: fps, rate: rate, seconds: seconds)
+            result["need"] = enough[name] ?? 0
+            all.append(result)
+            if name == "easy" {
+                let source = (result["sources"] as? [[String: Any]])?.first ?? [:]
+                if (result["skipped"] as? Int64 ?? 1) == 0 && (source["pushedOut"] as? Int ?? 1) + (source["passedOver"] as? Int ?? 1) == 0 { break }
+            } else {
+                let full = (result["newPerSecond"] as? [Int] ?? []).prefix(Int(seconds))
+                if result["hardware"] as? Bool ?? false || full.count == Int(seconds) && (full.min() ?? 0) >= enough[name] ?? 0 { break }
+            }
+        }
+        return all
+    }
+
     static func run(_ folder: String) throws {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         // two recordings at full load: a slow Mac may leave out pictures here, but must do it evenly, keep the time and say so
-        var all = [try record("one", into: folder, places: [CGRect(x: 0, y: 0, width: 640, height: 480)], fps: 60, rate: 60, seconds: 3)]
-        all.append(try record("two", into: folder, places: [CGRect(x: 0, y: 0, width: 640, height: 480), CGRect(x: 640, y: 120, width: 320, height: 240)], fps: 60, rate: 60, seconds: 3))
+        var all = try tries("one", into: folder, places: [CGRect(x: 0, y: 0, width: 640, height: 480)], fps: 60, rate: 60, seconds: 3)
+        // what this Mac really encodes in a second, the time after the end included
+        let managed = Double(all[0]["written"] as? Int ?? 0) / (3 + (all[0]["finishMs"] as? Double ?? 0) / 1000)
+        all += try tries("two", into: folder, places: [CGRect(x: 0, y: 0, width: 640, height: 480), CGRect(x: 640, y: 120, width: 320, height: 240)], fps: 60, rate: 60, seconds: 3)
         // a whole screen at the rate the app starts with
-        all.append(try record("full", into: folder, places: [CGRect(x: 0, y: 0, width: 1920, height: 1080)], fps: 30, rate: 30, seconds: 4))
-        // and one that this Mac can carry with room to spare, going by what it just managed: nothing at all may get lost.
-        // A virtual Mac sometimes stands still for a moment, so it gets three tries; every one is in the report
-        let managed = Double(all[0]["written"] as? Int ?? 0) / 3
+        all += try tries("full", into: folder, places: [CGRect(x: 0, y: 0, width: 1920, height: 1080)], fps: 30, rate: 30, seconds: 4)
+        // and one that this Mac can carry with room to spare, going by what it just managed: nothing at all may get lost
         let fps = [60, 30, 20].first { Double($0) <= managed * 0.6 } ?? 15
-        for _ in 0..<3 {
-            let easy = try record("easy", into: folder, places: [CGRect(x: 0, y: 0, width: 320, height: 480)], fps: fps, rate: fps, seconds: 3)
-            all.append(easy)
-            let source = (easy["sources"] as? [[String: Any]])?.first ?? [:]
-            if (easy["skipped"] as? Int64 ?? 1) == 0 && (source["pushedOut"] as? Int ?? 1) + (source["passedOver"] as? Int ?? 1) == 0 { break }
-        }
+        all += try tries("easy", into: folder, places: [CGRect(x: 0, y: 0, width: 320, height: 480)], fps: fps, rate: fps, seconds: 3)
         let file = URL(fileURLWithPath: folder).appendingPathComponent("report.json")
         try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]).write(to: file)
     }
@@ -1259,6 +1341,8 @@ enum EncoderTrial {
         let ways: [Way] = [
             Way(name: "AVAssetWriter, real time (the engine)", writer: true),
             Way(name: "AVAssetWriter, not real time", writer: true, realTime: false),
+            Way(name: "AVAssetWriter, real time, again", writer: true),
+            Way(name: "AVAssetWriter, not real time, again", writer: true, realTime: false),
             Way(name: "session, at most 3 (the version that failed)", limit: 3),
             Way(name: "session, no limit"),
             Way(name: "session, no limit, 420v", planar: true),
@@ -1274,6 +1358,9 @@ enum EncoderTrial {
             Way(name: "session, no limit, low latency", lowLatency: true),
             Way(name: "AVAssetWriter, full HD", writer: true, width: 1920, height: 1080, fps: 30),
             Way(name: "AVAssetWriter, full HD, 420v", writer: true, planar: true, width: 1920, height: 1080, fps: 30),
+            Way(name: "AVAssetWriter, full HD, 420v, not real time", writer: true, realTime: false, planar: true, width: 1920, height: 1080, fps: 30),
+            Way(name: "AVAssetWriter, full HD, 420v, again", writer: true, planar: true, width: 1920, height: 1080, fps: 30),
+            Way(name: "AVAssetWriter, full HD, 420v, not real time, again", writer: true, realTime: false, planar: true, width: 1920, height: 1080, fps: 30),
             Way(name: "session, no limit, full HD", width: 1920, height: 1080, fps: 30),
             Way(name: "AVAssetWriter, full HD, as fast as it can", writer: true, width: 1920, height: 1080, fps: 60, flatOut: true),
             Way(name: "session, no limit, full HD, as fast as it can", limit: 60, width: 1920, height: 1080, fps: 60, flatOut: true),
