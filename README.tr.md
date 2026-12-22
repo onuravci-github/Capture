@@ -79,6 +79,18 @@ Sürüm isteğinden başka hiçbir şey gönderilmez.
 *Ayarlar → Uygulamalar*'dan kaldırılır. Kayıtların hiçbir zaman silinmez; ayarlar yalnız *Ayarlarımı ve verilerimi de sil*
 işaretlenirse silinir.
 
+## Mac'te Capture
+
+- Sürüm sayfasından `Capture-<sürüm>-Mac-arm64.dmg` (Apple Silicon: M1 ve sonrası) ya da `Capture-<sürüm>-Mac-x64.dmg` (Intel) dosyasını indir,
+  aç ve Capture'ı Uygulamalar'a sürükle. macOS 14 veya sonrası gerekir. ffmpeg içindedir.
+- Capture'ın henüz ücretli Apple sertifikası yok, bu yüzden macOS ilk açılışta durdurur: **Bitti**'yi seç, sonra
+  **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**. macOS güncellemeden sonra yeniden sorabilir.
+- macOS ekranı ve kullanırsan mikrofonu kaydetmek için izin ister. İzin verdikten sonra kayıt başlamazsa Capture'dan bir kez çıkıp yeniden aç.
+  Güncellemeden sonra macOS ekran iznini unutabilir: **Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı** bölümünde Capture'ı kapatıp yeniden aç.
+- Capture menü çubuğunda durur. Bütün ekranları, tek ekranı, bir pencereyi, bir alanı ya da yalnız sesi kaydeder; sistem sesi ve mikrofonla.
+  Üzerine çizebileceğin ekran görüntüleri de alır. Kısayollar ayarlarından değişir.
+- Ayarlar ve günlük: `~/Library/Application Support/Creaps/Capture`. Mac sürümü `Mac/` klasöründe (Avalonia ve küçük bir Swift kaydedici); `Mac/package.sh` onu Mac'te paketler.
+
 ## İsteğe bağlı bileşenler
 
 - **ffmpeg** kurulum dosyasının içindedir. Eksikse (örneğin kaynaktan derlendiğinde) Capture resmî bir yapıyı
@@ -118,3 +130,5 @@ Elle: `dotnet build Capture.csproj -c Release`.
 - [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (HDR yakalama için Direct3D 11 / DXGI / D3DCompiler) ve
   [SharpGen.Runtime](https://github.com/SharpGenTools/SharpGenTools): MIT lisansı.
 - **Gömülü yapının tam FFmpeg kaynağı:** `ffmpeg version n9.1-55-g7b14643730` = `release/9.1` dalındaki FFmpeg commit'i [7b14643730](https://github.com/FFmpeg/FFmpeg/tree/7b14643730); derleme betikleri: [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds). GPL v3 metni yanında `ffmpeg\LICENSE.txt` olarak gelir.
+- Mac sürümü: .NET çalışma ortamı, [Avalonia](https://avaloniaui.net), SkiaSharp ve HarfBuzzSharp: MIT lisansı; [Inter](https://rsms.me/inter/) yazı tipi: SIL Open Font License 1.1;
+  ayrı programlar olarak **GNU GPL v3** lisanslı FFmpeg 9.1, derleme: [Martin Riedl](https://ffmpeg.martin-riedl.de) ([derleme betiği](https://git.martin-riedl.de/ffmpeg/build-script)), kaynak: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>.

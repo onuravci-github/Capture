@@ -79,6 +79,18 @@ request is sent, nothing else.
 Uninstall from *Settings → Apps*. Your recordings are never deleted; settings are deleted only if you tick
 *Also delete my settings and data*.
 
+## Capture on a Mac
+
+- Download `Capture-<version>-Mac-arm64.dmg` (Apple Silicon: M1 and later) or `Capture-<version>-Mac-x64.dmg` (Intel) from the release page,
+  open it and drag Capture to Applications. Needs macOS 14 or later. ffmpeg is included.
+- Capture has no paid Apple certificate yet, so macOS stops it the first time: choose **Done**, then
+  **System Settings → Privacy & Security → Open Anyway**. macOS may ask again after an update.
+- macOS asks for permission to record the screen and, if you use it, the microphone. If recording doesn't start after you allow it, quit Capture once and open it again.
+  After an update macOS may forget the screen permission: switch Capture off and on again under **Privacy & Security → Screen & System Audio Recording**.
+- Capture lives in the menu bar. It records all displays, one display, a window, an area or sound only, with system sound and microphone,
+  and takes screenshots you can draw on. Shortcuts can be changed in its settings.
+- Settings and log: `~/Library/Application Support/Creaps/Capture`. The Mac version is in `Mac/` (Avalonia and a small Swift recorder); `Mac/package.sh` builds it on a Mac.
+
 ## Optional components
 
 - **ffmpeg** is included in the installer. If it is missing (for example when building from source), Capture downloads an
@@ -119,3 +131,5 @@ Or by hand: `dotnet build Capture.csproj -c Release`.
 - [NAudio](https://github.com/naudio/NAudio): MIT License.
 - [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (Direct3D 11 / DXGI / D3DCompiler bindings for the HDR capture) and
   [SharpGen.Runtime](https://github.com/SharpGenTools/SharpGenTools): MIT License.
+- Mac version: the .NET runtime, [Avalonia](https://avaloniaui.net), SkiaSharp and HarfBuzzSharp: MIT License; the font [Inter](https://rsms.me/inter/): SIL Open Font License 1.1;
+  FFmpeg 9.1 as separate programs under the **GNU GPL v3**, build by [Martin Riedl](https://ffmpeg.martin-riedl.de) ([build script](https://git.martin-riedl.de/ffmpeg/build-script)), source: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>.
