@@ -38,8 +38,9 @@ public partial class App : Application
     {
         AvaloniaXamlLoader.Load(this);
         // the app's own menu. Avalonia looks for it only once, right after this method; later it would show "About Avalonia" instead
-        var settings = new NativeMenuItem(Loc.T("tray.settings")); settings.Click += (_, _) => { ShowMain(); main?.OpenSettings(); };
-        NativeMenu.SetMenu(this, new NativeMenu { settings });
+        // and it must stay this very menu object (see BuildMenu)
+        appSettings = MenuItem(OpenSettings); appSettings.Header = Loc.T("tray.settings");
+        NativeMenu.SetMenu(this, new NativeMenu { appSettings });
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -63,7 +64,7 @@ public partial class App : Application
             Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", ""));
 
             iconIdle = Icon("menubar.png"); iconRec = Icon("menubar-rec.png");
-            tray = new TrayIcon { Icon = iconIdle };
+            tray = new TrayIcon { Icon = iconIdle, Menu = BuildMenu() };   // the menu before SetIcons, see BuildMenu
             MacOSProperties.SetIsTemplateIcon(tray, true);
             TrayIcon.SetIcons(this, new TrayIcons { tray });
             Hotkey.Pressed += OnHotkey;
@@ -107,7 +108,9 @@ public partial class App : Application
     }
 
 #if LOCAL_TESTS
-    internal void TestStart(Settings s) { S = s; s.FillDefaults(); tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; Engine.Stopped += (c, m) => Dispatcher.UIThread.Post(() => CaptureEnded(c, m)); Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", "")); }
+    internal NativeMenu TestMenu;
+    internal string TestMenuText => string.Join(" | ", TestMenu.Items.OfType<NativeMenuItem>().Where(i => i.IsVisible).Select(i => i.Header + (i.IsEnabled ? "" : " (off)")));
+    internal void TestStart(Settings s) { S = s; s.FillDefaults(); TestMenu = BuildMenu(); StateChanged += TrayState; TrayState(); tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; Engine.Stopped += (c, m) => Dispatcher.UIThread.Post(() => CaptureEnded(c, m)); Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", "")); }
     internal ReviewWindow LastReview => reviews.LastOrDefault();
     internal PillWindow Pill => pill;
     internal RegionFrame Frame => frame;
@@ -176,44 +179,53 @@ public partial class App : Application
         _ = Permissions.Check();
     }
 
-    string menuState;
+    NativeMenuItem appSettings, miStop, miAbort, miStart, miAudio, miShot, miOpen, miSettings, miFolder, miHub, miQuit;
+
+    static NativeMenuItem MenuItem(Action act) { var i = new NativeMenuItem(); i.Click += (_, _) => act(); return i; }
+    void OpenSettings() { ShowMain(); main?.OpenSettings(); }
+
+    /// <summary>
+    /// The menu bar menu, made once with every item it can ever have. Avalonia ties the first menu object to the icon for good:
+    /// another one ends the app with "The menu being updated does not match". So TrayState only changes texts, visible and enabled.
+    /// </summary>
+    NativeMenu BuildMenu() => new()
+    {
+        (miStop = MenuItem(() => _ = StopRecording())), (miAbort = MenuItem(() => _ = AbortRecording())),
+        (miStart = MenuItem(() => _ = StartRecording(null, null))), (miAudio = MenuItem(() => _ = StartRecording(SourceKind.Audio, null))),
+        (miShot = MenuItem(async () => { await Task.Delay(300); await TakeScreenshot(); })),
+        new NativeMenuItemSeparator(),
+        (miOpen = MenuItem(ShowMain)), (miSettings = MenuItem(OpenSettings)), (miFolder = MenuItem(() => Files.OpenFolder(S.OutputDir))),
+        new NativeMenuItemSeparator(),
+        (miHub = MenuItem(Files.OpenHub)), (miQuit = MenuItem(Quit)),
+    };
+
+    bool? iconShowsRec;
     void TrayState()
     {
-        if (tray == null) return;
+        if (miQuit == null) return;
         bool rec = Session != null;
+        void Set(NativeMenuItem i, string text, string key = null, bool shown = true, bool on = true)
+        {
+            i.Header = string.IsNullOrEmpty(key) ? text : text + "   " + Hotkey.Show(key);
+            i.IsVisible = shown; i.IsEnabled = on;
+        }
+        Set(miStop, Loc.T("mac.tray.stop"), S.HotkeyToggle, rec, !Busy);
+        Set(miAbort, Loc.T("tray.abort"), null, rec, !Busy);
+        Set(miStart, Loc.T("tray.start"), S.HotkeyToggle, !rec, !Busy);
+        Set(miAudio, Loc.T("tray.audio"), S.HotkeyAudio, !rec, !Busy);
+        Set(miShot, Loc.T("tray.shot"), S.HotkeyShot, !rec, !Busy);
+        Set(miOpen, Loc.T("tray.open"), S.HotkeyShow);
+        Set(miSettings, Loc.T("tray.settings"));
+        Set(miFolder, Loc.T("common.openFolder"));
+        Set(miHub, "Creaps Hub", null, Files.HubInstalled);
+        Set(miQuit, Loc.T("tray.quit"));
+        if (appSettings != null) appSettings.Header = Loc.T("tray.settings");
+        if (tray == null) return;
         tray.ToolTipText = rec ? Loc.F("tray.recordingTip", Session.Elapsed.ToString(@"hh\:mm\:ss"), "") : Loc.T("tray.ready");
-        // a new menu only when something in it changed: replacing it closes an open menu
-        var state = $"{rec} {Busy} {Loc.Lang} {S.HotkeyToggle} {S.HotkeyAudio} {S.HotkeyShow} {S.HotkeyShot}";
-        if (state == menuState) return;
-        menuState = state;
+        if (iconShowsRec == rec) return;
+        iconShowsRec = rec;
         tray.Icon = rec ? iconRec : iconIdle;
         MacOSProperties.SetIsTemplateIcon(tray, true);
-        var m = new NativeMenu();
-        void Item(string text, Action act, string key = null, bool on = true)
-        {
-            var i = new NativeMenuItem(string.IsNullOrEmpty(key) ? text : text + "   " + Hotkey.Show(key)) { IsEnabled = on };
-            i.Click += (_, _) => act();
-            m.Add(i);
-        }
-        if (rec)
-        {
-            Item(Loc.T("mac.tray.stop"), () => _ = StopRecording(), S.HotkeyToggle, !Busy);
-            Item(Loc.T("tray.abort"), () => _ = AbortRecording(), null, !Busy);
-        }
-        else
-        {
-            Item(Loc.T("tray.start"), () => _ = StartRecording(null, null), S.HotkeyToggle, !Busy);
-            Item(Loc.T("tray.audio"), () => _ = StartRecording(SourceKind.Audio, null), S.HotkeyAudio, !Busy);
-            Item(Loc.T("tray.shot"), async () => { await Task.Delay(300); await TakeScreenshot(); }, S.HotkeyShot, !Busy);
-        }
-        m.Add(new NativeMenuItemSeparator());
-        Item(Loc.T("tray.open"), ShowMain, S.HotkeyShow);
-        Item(Loc.T("tray.settings"), () => { ShowMain(); main?.OpenSettings(); });
-        Item(Loc.T("common.openFolder"), () => Files.OpenFolder(S.OutputDir));
-        m.Add(new NativeMenuItemSeparator());
-        if (Files.HubInstalled) Item("Creaps Hub", Files.OpenHub);
-        Item(Loc.T("tray.quit"), Quit);
-        tray.Menu = m;
     }
 
     public void Notify(string title, string text, bool error = false) => ShotToast.Message(title, text, error);

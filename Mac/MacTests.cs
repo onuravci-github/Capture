@@ -200,6 +200,11 @@ static class MacTests
         var S = app.S; Task shoot, start;
         var asked = new List<string>(); Dialog.TestAnswer = (t, _) => { asked.Add(t); return true; };
 
+        // ---- menu bar: always the same menu and items, a second menu object would end the app on a Mac
+        var menuItems = app.TestMenu.Items.ToList(); var appMenu = NativeMenu.GetMenu(app); string idle = app.TestMenuText;
+        void SameMenu(string when) => Check("menu stays the same object: " + when, app.TestMenu.Items.SequenceEqual(menuItems) && NativeMenu.GetMenu(app) == appMenu && menuItems.OfType<NativeMenuItem>().All(i => !string.IsNullOrEmpty(i.Header)), app.TestMenuText);
+        Check("menu when idle", idle.StartsWith(Loc.T("tray.start") + "   ⌃⌥X") && !idle.Contains(Loc.T("mac.tray.stop")) && idle.EndsWith(Loc.T("tray.quit")), idle);
+
         // ---- main window
         app.ShowMain(); var w = app.Main;
         Pump(8, () => w.MicList.ItemCount == 3); Check("microphones listed", w.MicList.ItemCount == 3, w.MicList.ItemCount); Shot("01-main", w);
@@ -223,8 +228,9 @@ static class MacTests
         // ---- a recording from start to end
         start = app.StartRecording(null, null); Check("countdown appears", Pump(8, () => app.Countdown != null)); Pump(1.25); Shot("08-countdown", app.Countdown);
         Check("recording runs", Pump(15, () => start.IsCompleted) && app.Session != null, app.LastMessage); Check("main window is out of the way", app.Main == null);
+        Check("menu while recording", app.TestMenuText.StartsWith(Loc.T("mac.tray.stop")) && !app.TestMenuText.Contains(Loc.T("tray.start"))); SameMenu("recording");
         Pump(1.2); Shot("09-indicator", app.Pill); Shot("10-area-frame", app.Frame); Check("indicator shows both sounds", app.Session?.HasMic == true && app.Session.HasSys);
-        var stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); var rv = app.LastReview; Check("review opens, indicator is gone", rv != null && app.Pill == null && app.Frame == null);
+        var stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); var rv = app.LastReview; Check("review opens, indicator is gone", rv != null && app.Pill == null && app.Frame == null); Check("menu after recording", app.TestMenuText == idle); SameMenu("after recording");
         Pump(6, () => rv.View.FramesShown > 0); Pump(1.5); Check("first picture", rv.View.FramesShown > 0); Shot("11-review", rv);
         int before = rv.View.FramesShown; rv.TestToggle(); Pump(8, () => rv.View.FramesShown > before); Pump(1); double at = rv.View.Position; int shown = rv.View.FramesShown - before; Check("plays", rv.View.Playing && at is > 0.5 and < 1.6 && shown >= 12, $"{at:0.00} s, {shown} pictures"); Shot("12-review-playing", rv);
         Check("stops at the end", Pump(5, () => !rv.View.Playing) && Math.Abs(rv.Range.pos - rv.Range.end) < 0.1, rv.Range);
@@ -258,7 +264,7 @@ static class MacTests
         var u = ShotToast.Update("0.0.9", Loc.Lang == "tr" ? "- Kayıt daha hızlı başlıyor.\n- Yeni kısayollar." : "- Recording starts faster.\n- New shortcuts.", () => { }, () => { }); Shot("31-notification-update", u); ShotToast.CloseAll();
         Tooltips(app, Shot);
         // language switch
-        app.ShowMain(); var l0 = app.Main.TabText; app.ChangeLanguage(Loc.Lang == "tr" ? "en" : "tr"); Pump(0.5); Check("language changes at once", app.Main != null && app.Main.TabText != l0, l0 + " → " + app.Main?.TabText); app.Main?.Close();
+        app.ShowMain(); var l0 = app.Main.TabText; app.ChangeLanguage(Loc.Lang == "tr" ? "en" : "tr"); Pump(0.5); Check("language changes at once", app.Main != null && app.Main.TabText != l0, l0 + " → " + app.Main?.TabText); Check("menu changes its language", app.TestMenuText.EndsWith(Loc.T("tray.quit")) && app.TestMenuText != idle); SameMenu("other language"); app.Main?.Close();
         app.ChangeLanguage(Loc.Lang == "tr" ? "en" : "tr");
     }
 

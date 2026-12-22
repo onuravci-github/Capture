@@ -7,6 +7,8 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // whatever ends the app must be in log.txt: a menu bar app that vanishes shows nothing
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Error: the app ends: " + e.ExceptionObject);
 #if LOCAL_TESTS
         if (args.Contains("--fakehelper")) return FakeHelper.Run();
 #endif
