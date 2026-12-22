@@ -166,9 +166,9 @@ static class MacTests
             n++;
             double N(string k) => Engine.Number(r, k);
             var src = Engine.List(r, "sources").ToList(); double P(string k) => Engine.Number(src[0], k);
-            string name = Engine.Text(r, "test"); int fps = (int)N("fps"), rate = (int)N("rate"), round = (int)N("round"), slots = (int)N("slots"), written = (int)N("written");
-            Console.WriteLine($"INFO  {name}: {fps} fps, encoder {Engine.Text(r, "encoder")} ({(Engine.Flag(r, "hardware") ? "hardware" : "software")}), one picture {N("encodeMs")} ms (worst {N("encodeMsWorst")}), painting {N("paintMs")} ms (worst {N("paintMsWorst")}), writer stood still {N("stallMs")} ms, test stood still {N("feedGapMs")} ms");
-            Console.WriteLine($"INFO  {name}: offered {P("offered")}, shown {P("shown")}, pushed out {P("pushedOut")}, passed over {P("passedOver")}, left {P("left")}; places {slots}, written {written} ({N("repeated")} repeated), skipped {N("skipped")}, by the encoder {N("encoderDropped")}, longest gap {N("longestGap")}; first {P("firstTime"):0.000}, last {P("lastTime"):0.000}, start {N("origin"):0.000}");
+            string name = Engine.Text(r, "test"); int fps = (int)N("fps"), rate = (int)N("rate"), round = (int)N("round"), stride = (int)N("stride"), slots = (int)N("slots"), written = (int)N("written");
+            Console.WriteLine($"INFO  {name}: {fps} fps, encoder {Engine.Text(r, "encoder")} ({(Engine.Flag(r, "hardware") ? "hardware" : "software")}), one picture handed over in {N("writeMs")} ms (worst {N("writeMsWorst")}), painted or copied in {N("paintMs")} ms (worst {N("paintMsWorst")}), encoder full for up to {N("busyMsWorst")} ms ({N("busyTicks")} times), writer stood still {N("stallMs")} ms, test stood still {N("feedGapMs")} ms");
+            Console.WriteLine($"INFO  {name}: offered {P("offered")}, shown {P("shown")}, pushed out {P("pushedOut")}, passed over {P("passedOver")}, left {P("left")}; places {slots}, written {written} ({N("repeated")} repeated), skipped {N("skipped")}, longest gap {N("longestGap")}; first {P("firstTime"):0.000}, last {P("lastTime"):0.000}, start {N("origin"):0.000}");
             if (name == "easy" && n < all.Count) { Console.WriteLine("INFO  easy: something was missing, the next try counts"); continue; }
 
             var v = Path.Combine(dir, name, "video.mov"); var audio = Engine.List(r, "audio").FirstOrDefault();
@@ -187,26 +187,31 @@ static class MacTests
             Check(name + ": a key frame at least every second or so", keys.Zip(keys.Skip(1), (x, y) => (y - x) / fps).Max() < 1.3, keys.Count - 1);
 
             // where the white bar stands tells when a picture was made: compare with the place it got in the video
-            var rows = Raw($"-i {Ff.Q(v)} -vf \"crop={round * 8}:2:0:240,format=gray\" -fps_mode passthrough -f rawvideo -"); int width = round * 8;
+            var rows = Raw($"-i {Ff.Q(v)} -vf \"crop={round * stride}:2:0:240,format=gray\" -fps_mode passthrough -f rawvideo -"); int width = round * stride;
             Check(name + ": every picture can be read", rows.Length == at.Count * width * 2, rows.Length / (width * 2));
-            double ahead = 0, behind = 0; int distinct = 0, before = -1; double offset = N("origin") - N("begin");
+            var perSecond = new int[slots / fps + 1]; double ahead = 0, behind = 0; int distinct = 0, before = -1; double offset = N("origin") - N("begin");
             for (int k = 0; k < Math.Min(at.Count, rows.Length / (width * 2)); k++)
             {
                 var row = rows.AsSpan(k * width * 2, width); int left = -1, right = -1;
                 for (int x = 0; x < width; x++) if (row[x] > 190) { if (left < 0) left = x; right = x; }
                 if (left < 0) continue;
-                int shown = (int)Math.Round((left == 0 && right < 38 ? right - 39 : left) / 8.0);
+                int shown = (int)Math.Round((left == 0 && right < 38 ? right - 39 : left) / (double)stride);
                 double due = (offset + (at[k] + 0.5) / fps) * rate; int expected = (int)due;
                 int off = ((shown - expected) % round + round + round / 2) % round - round / 2;   // pictures ahead (+) or behind (-)
                 ahead = Math.Max(ahead, off * 1000.0 / rate); behind = Math.Max(behind, -off * 1000.0 / rate);
-                if (shown != before) distinct++; before = shown;
+                if (shown != before) { distinct++; perSecond[at[k] / fps]++; } before = shown;
             }
             Check(name + ": no picture comes too early", ahead <= 52, $"{ahead:0} ms");
             Check(name + ": no picture comes too late", behind <= 52 + N("feedGapMs"), $"{behind:0} ms");
-            // a gap may be as long as this Mac stood still, plus the even step it falls back to
-            double gap = at.Zip(at.Skip(1), (x, y) => y - x).DefaultIfEmpty(1).Max() * 1000.0 / fps, still = N("stallMs") + N("encodeMsWorst") + N("paintMsWorst");
-            Check(name + ": missing pictures are spread evenly", gap <= still + 200, $"longest gap {gap:0} ms, the Mac stood still up to {still:0} ms");
-            if (name == "easy") Check("easy: no picture is lost", at.Count == slots && P("pushedOut") + P("passedOver") + N("encoderDropped") == 0 && distinct >= P("shown") - 1, $"{distinct} different pictures, {P("shown")} shown, {P("offered")} offered in {n - all.Count(x => Engine.Text(x, "test") != "easy")} tries");
+            // a gap may only be longer than the even step when the whole Mac stood still (our timer didn't run); a full encoder is no excuse
+            double gap = at.Zip(at.Skip(1), (x, y) => y - x).DefaultIfEmpty(slots).Max() * 1000.0 / fps;
+            Check(name + ": missing pictures are spread evenly", gap <= 400 + N("stallMs"), $"longest gap {gap:0} ms, writer stood still up to {N("stallMs")} ms");
+            // counting losses isn't enough, the recording must be usable: different pictures in every full second. A Mac with a hardware encoder
+            // has to manage nearly all; the slowest one we test on has 4 slow cores and only Apple's software encoder
+            bool hard = Engine.Flag(r, "hardware"); int need = hard ? rate * 9 / 10 : name switch { "one" => 30, "two" => 24, "full" => 12, _ => rate * 9 / 10 };
+            var full = perSecond.Take(slots / fps).ToList(); if (full.Count > 1 && name != "easy") full.RemoveAt(0);   // the encoder may need a moment to start
+            Check(name + $": usable, at least {need} different pictures in every second", full.Count > 0 && full.Min() >= need, string.Join(", ", perSecond));
+            if (name == "easy") Check("easy: no picture is lost", at.Count == slots && P("pushedOut") + P("passedOver") == 0 && distinct >= P("shown") - 1, $"{distinct} different pictures, {P("shown")} shown, {P("offered")} offered in {n - all.Count(x => Engine.Text(x, "test") != "easy")} tries");
 
             // sound: a tone from 0.5 s after the start, silent from 1.3 to 2 s
             var caf = Path.Combine(dir, name, "sys.caf"); double delay = Engine.Number(audio, "delay");
@@ -215,7 +220,7 @@ static class MacTests
             Check(name + ": the sound starts with its picture", Math.Abs(heard - should) < 0.02, $"heard at {heard:0.000} s, made at {should:0.000} s, delay {delay:0.000}");
             var png = Path.Combine(dir, name + ".png"); Ff.RunAsync($"-y -ss 1 -i {Ff.Q(v)} -frames:v 1 -update 1 {Ff.Q(png)}").Wait(); Check(name + ": picture", File.Exists(png));
         }
-        Check("all recordings are there", new[] { "one", "two", "easy" }.All(k => all.Any(r => Engine.Text(r, "test") == k)));
+        Check("all recordings are there", new[] { "one", "two", "full", "easy" }.All(k => all.Any(r => Engine.Text(r, "test") == k)));
     }
 
     /// <summary>What ffmpeg writes to its output.</summary>

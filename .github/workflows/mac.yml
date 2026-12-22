@@ -29,6 +29,12 @@ jobs:
         run: |
           capture-helper --selftest "$RUNNER_TEMP/helper"
           CREAPS_DATA_DIR="$RUNNER_TEMP/d0" ./test-app/Capture --checkhelper="$RUNNER_TEMP/helper"
+      # which way of encoding works on this Mac, one line each; for reading, it can't fail the job
+      - name: Ways of encoding compared
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 4
+        run: mkdir -p "$RUNNER_TEMP/helper" && capture-helper --encoders "$RUNNER_TEMP/trial" | tee "$RUNNER_TEMP/helper/encoders.txt"
       - name: Engine tests
         if: always()
         run: CREAPS_DATA_DIR="$RUNNER_TEMP/d1" ./test-app/Capture --enginetest="$RUNNER_TEMP/engine"
