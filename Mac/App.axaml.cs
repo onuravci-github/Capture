@@ -62,6 +62,7 @@ public partial class App : Application
             TakeFiles.CleanupOldTakes();
             Engine.Stopped += (code, message) => Dispatcher.UIThread.Post(() => CaptureEnded(code, message));
             Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", ""));
+            Engine.Slow += (fps, wanted) => Dispatcher.UIThread.Post(() => TooSlow(fps, wanted));
 
             iconIdle = Icon("menubar.png"); iconRec = Icon("menubar-rec.png");
             tray = new TrayIcon { Icon = iconIdle, Menu = BuildMenu() };   // the menu before SetIcons, see BuildMenu
@@ -110,7 +111,7 @@ public partial class App : Application
 #if LOCAL_TESTS
     internal NativeMenu TestMenu;
     internal string TestMenuText => string.Join(" | ", TestMenu.Items.OfType<NativeMenuItem>().Where(i => i.IsVisible).Select(i => i.Header + (i.IsEnabled ? "" : " (off)")));
-    internal void TestStart(Settings s) { S = s; s.FillDefaults(); TestMenu = BuildMenu(); StateChanged += TrayState; TrayState(); tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; Engine.Stopped += (c, m) => Dispatcher.UIThread.Post(() => CaptureEnded(c, m)); Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", "")); }
+    internal void TestStart(Settings s) { S = s; s.FillDefaults(); TestMenu = BuildMenu(); StateChanged += TrayState; TrayState(); tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; Engine.Stopped += (c, m) => Dispatcher.UIThread.Post(() => CaptureEnded(c, m)); Engine.Died += () => Dispatcher.UIThread.Post(() => CaptureEnded("helperGone", "")); Engine.Slow += (f, n) => Dispatcher.UIThread.Post(() => TooSlow(f, n)); }
     internal ReviewWindow LastReview => reviews.LastOrDefault();
     internal PillWindow Pill => pill;
     internal RegionFrame Frame => frame;
@@ -370,6 +371,13 @@ public partial class App : Application
 
     void CloseIndicators() { pill?.Close(); pill = null; frame?.Close(); frame = null; }
 
+    /// <summary>During the recording, so that the user can still do something about it. The note stays out of the picture.</summary>
+    void TooSlow(int fps, int wanted)
+    {
+        Log.Write($"Too slow: about {fps} of {wanted} pictures a second");
+        if (Session != null || Busy) Notify(Loc.T("mac.slow.title"), Loc.F("mac.slow.now", fps, wanted) + " " + Loc.T(wanted > 30 ? "mac.slow.tip60" : "mac.slow.tip"), true);
+    }
+
     (string code, string message)? endedEarly;
 
     /// <summary>macOS or the engine ended the recording (Stop Sharing, a display was unplugged…): keep what was recorded and say so.</summary>
@@ -394,7 +402,7 @@ public partial class App : Application
             var take = await sess.StopAsync();
             Session = null;
             CloseIndicators();
-            var rv = new ReviewWindow(take);
+            var rv = new ReviewWindow(take, sess.Kept);
             reviews.Add(rv);
             rv.Closed += (_, _) => reviews.Remove(rv);
             rv.Show(); rv.Activate();

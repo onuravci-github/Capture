@@ -7,7 +7,7 @@ namespace Capture;
 /// <summary>
 /// Tests only: a stand-in for capture-helper that speaks the same protocol (Engine/PROTOCOL.md) with generated pictures and sound,
 /// so nothing of the real screen or microphone is ever recorded. Started as "Capture --fakehelper". The environment variable
-/// CAPTURE_FAKE changes its behaviour: noscreen, nomic, askmic, slow, crash (dies 1 s after a start), stopped (macOS ends the capture).
+/// CAPTURE_FAKE changes its behaviour: noscreen, nomic, askmic, slow, crash (dies 1 s after a start), overload (the Mac can't keep up), stopped (macOS ends the capture).
 /// </summary>
 static class FakeHelper
 {
@@ -71,6 +71,7 @@ static class FakeHelper
                     if (s && !screen) { s = false; warnings.Add(new { what = "sys", code = "noScreenPermission", message = "off" }); }
                     Send(new { id, ok = true, width = w, height = h, mic = m, sys = s, hidden = true, delays = new { mic = -0.2, sys = 0.1 }, warnings });
                     if (mode == "stopped") _ = Task.Run(async () => { await Task.Delay(1500); Send(new { @event = "stopped", code = "failed", message = "Stop Sharing" }); });
+                    if (mode == "overload") Send(new { @event = "slow", fps = 24, wanted = (int)Engine.Number(r, "fps") });
                     if (mode == "crash") { Make(r, 2, mode); Environment.Exit(3); }
                     break;
                 case "stop":
@@ -105,7 +106,8 @@ static class FakeHelper
         }
         if (Engine.Flag(r, "mic") && mode != "nomic") Tone("mic", 220, w > 0 ? -0.2 : 0, secs + 0.2);
         if (Engine.Flag(r, "sys") && mode != "noscreen") Tone("sys", 660, w > 0 ? 0.5 : 0.1, secs - 0.5);
-        return new { id, ok = true, duration = w > 0 ? secs : 0, video, width = w, height = h, fps, audio };
+        int slots = (int)Math.Round(secs * fps), skipped = mode == "overload" ? slots * 3 / 5 : 0;
+        return new { id, ok = true, duration = w > 0 ? secs : 0, video, width = w, height = h, fps, audio, report = new { encoder = "generated", hardware = false, slots, written = slots - skipped, skipped } };
     }
 }
 #endif

@@ -13,6 +13,7 @@ import AVFoundation
 import CoreImage
 import CoreMedia
 import ScreenCaptureKit
+import VideoToolbox
 
 // MARK: - Errors, output, waiting
 
@@ -267,30 +268,125 @@ final class SoundTrack: @unchecked Sendable {
 
 // MARK: - Video
 
-/// One captured display, area or window and where its picture goes in the video.
-final class PictureSource {
+/// One captured display, area or window and where its picture goes in the video. New pictures come in on their own queue and only
+/// wait here, so slow painting or encoding never holds up the stream that delivers them.
+final class PictureSource: @unchecked Sendable {
+    struct Picture { let buffer: CVPixelBuffer; let time: CMTime; let number: Int }
+
     let place: CGRect            // pixels, origin at the top left
-    var frames: [(buffer: CVPixelBuffer, time: CMTime)] = []
+    private let lock = NSLock()
+    private var waiting: [Picture] = []   // oldest first; the first one may be on show already
+    private var lastShown = -1
+    private var offered = 0, shown = 0, pushedOut = 0, passedOver = 0
+    private var firstTime: CMTime?, lastTime: CMTime?
+
     init(place: CGRect) { self.place = place }
+
+    /// The stream has 8 buffers in all, some of them are in the encoder: never keep more than 4.
+    func offer(_ buffer: CVPixelBuffer, at time: CMTime) {
+        lock.lock(); defer { lock.unlock() }
+        waiting.append(Picture(buffer: buffer, time: time, number: offered))
+        offered += 1
+        if firstTime == nil { firstTime = time }
+        lastTime = time
+        if waiting.count > 4 {
+            if waiting.removeFirst().number > lastShown { pushedOut += 1 }
+        }
+    }
+
+    var newest: CMTime? { lock.lock(); defer { lock.unlock() }; return waiting.last?.time }
+
+    /// The picture that was on the screen at `time`.
+    func show(at time: CMTime) -> Picture? {
+        lock.lock(); defer { lock.unlock() }
+        while waiting.count > 1 && waiting[1].time <= time {
+            if waiting.removeFirst().number > lastShown { passedOver += 1 }
+        }
+        guard let picture = waiting.first else { return nil }
+        if picture.number > lastShown { shown += 1; lastShown = picture.number }
+        return picture
+    }
+
+    func clear() { lock.lock(); waiting.removeAll(); lock.unlock() }
+
+    /// offered = shown + pushedOut (the writer was late) + passedOver (more pictures than places in the video) + left (after the end)
+    var report: [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        return ["offered": offered, "shown": shown, "pushedOut": pushedOut, "passedOver": passedOver, "left": offered - shown - pushedOut - passedOver,
+                "firstTime": firstTime?.seconds ?? 0, "lastTime": lastTime?.seconds ?? 0]
+    }
+}
+
+/// Decides which places ("slots") of the constant frame rate are written. A Mac that keeps up gets every one. One that doesn't gets
+/// every 2nd, 3rd… place for a while: fewer pictures, evenly spread and each at its right time, instead of old ones that pile up.
+struct Pacer {
+    let fps: Int64
+    private(set) var next: Int64 = 0
+    private(set) var step: Int64 = 1
+    private var trouble = Int64.min / 2      // when it was late for the last time
+    private var calmFrom: Int64 = 0          // from then on it may try more pictures again
+    private var patience: Double = 2         // seconds
+
+    init(fps: Int) { self.fps = Int64(fps) }
+
+    /// `due`: the newest slot whose time has come. Nil: nothing to write yet.
+    mutating func take(due: Int64) -> Int64? {
+        guard due >= next else { return nil }
+        if due - next > 2 {
+            // once can be a hiccup; twice within a second means that it can't keep up
+            if due - trouble < fps {
+                step = min(step + 1, max(1, fps / 5))
+                if due - calmFrom < fps { patience = min(patience * 2, 30) }
+            }
+            trouble = due
+            calmFrom = due + Int64(patience * Double(fps))
+            next = due
+        } else if step > 1 && due >= calmFrom {
+            step -= 1
+            calmFrom = due + Int64(patience * Double(fps))
+        }
+        let slot = next
+        next = slot + step
+        return slot
+    }
 }
 
 /// Writes H.264 with a constant frame rate: screens only send a picture when something changes, so the last one is repeated.
-/// Everything here runs on `queue`.
+/// Three queues: `inbox` takes the pictures, `queue` chooses, paints and hands them to the encoder, `fileQueue` writes the result.
 final class VideoTrack: @unchecked Sendable {
     let url: URL
     let width: Int, height: Int, fps: Int
-    let queue = DispatchQueue(label: "capture.video", qos: .userInteractive)
+    let inbox = DispatchQueue(label: "capture.pictures", qos: .userInteractive)
     let started = DispatchSemaphore(value: 0)
-    private(set) var sources: [PictureSource]
+    let sources: [PictureSource]
     private(set) var origin: CMTime?
-    private var next: Int64 = 0
+
+    private let queue = DispatchQueue(label: "capture.video", qos: .userInteractive)
+    private let fileQueue = DispatchQueue(label: "capture.file", qos: .userInitiated)
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
-    private let adaptor: AVAssetWriterInputPixelBufferAdaptor
-    private var timer: DispatchSourceTimer?
-    private var end: CMTime?
-    private var reported = false
+    private let encoder: VTCompressionSession
     private let painter: CIContext?
+    private var pool: CVPixelBufferPool?
+    private var began = false                 // inbox
+    // queue
+    private var timer: DispatchSourceTimer?
+    private var pacer: Pacer
+    private var end: CMTime?
+    private var reported = false, saidSlow = false
+    private var painted: (numbers: [Int], buffer: CVPixelBuffer)?
+    private var lastNumbers: [Int] = []
+    private var lastSlot: Int64 = -1, longestGap: Int64 = 0
+    private var repeated = 0, paints = 0
+    private var paintTime = 0.0, worstPaint = 0.0, lastTick = 0.0, longestStall = 0.0, lastRoom = 0.0
+    private var windowStart: Int64 = 0, windowWritten: Int64 = 0
+    // gate
+    private let gate = NSLock()
+    private var inEncoder = 0, handed = 0, written = 0, encoderDropped = 0
+    private var encodeTime = 0.0, worstEncode = 0.0
+    private var problem: String?
+
+    private static var clock: Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
 
     /// The H.264 encoders in Macs stop at 4096 × 2304 pixels; larger pictures are scaled down evenly.
     static func fit(_ size: CGSize) -> CGFloat {
@@ -303,94 +399,188 @@ final class VideoTrack: @unchecked Sendable {
     init(folder: String, width: Int, height: Int, fps: Int, kbps: Int, sources: [PictureSource]) throws {
         url = URL(fileURLWithPath: folder).appendingPathComponent("video.mov")
         self.width = width; self.height = height; self.fps = fps; self.sources = sources
-        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let compression: [String: Any] = [
-            AVVideoAverageBitRateKey: max(500, kbps) * 1000,
-            AVVideoExpectedSourceFrameRateKey: fps,
-            AVVideoMaxKeyFrameIntervalKey: fps,          // a key frame every second: fast cutting starts there
-            AVVideoAllowFrameReorderingKey: false,
-            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+        pacer = Pacer(fps: fps)
+
+        // Apple's encoder directly instead of through AVAssetWriter: only so it tells how long a picture takes and how many are waiting
+        var made: VTCompressionSession?
+        let wish = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: true] as CFDictionary
+        let status = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264, encoderSpecification: wish,
+                                                imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &made)
+        guard status == noErr, let session = made else { throw Failure("encoder", "The video encoder refused \(width)×\(height) (\(status))") }
+        encoder = session
+        let settings: [(CFString, CFTypeRef)] = [
+            (kVTCompressionPropertyKey_RealTime, NSNumber(value: true)),
+            (kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel),
+            (kVTCompressionPropertyKey_AllowFrameReordering, NSNumber(value: false)),
+            (kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: max(500, kbps) * 1000)),
+            (kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps)),
+            // a key frame every second: fast cutting starts there
+            (kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: fps)),
+            (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: 1)),
+            (kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2),
+            (kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2),
+            (kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
         ]
-        let settings: [String: Any] = [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-                                       AVVideoCompressionPropertiesKey: compression]
-        input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        for (key, value) in settings {
+            let answer = VTSessionSetProperty(session, key: key, value: value)
+            if answer != noErr { Output.log("encoder: \(key) not taken (\(answer))") }
+        }
+        VTCompressionSessionPrepareToEncodeFrames(session)
+
+        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: nil)   // compressed already
         input.expectsMediaDataInRealTime = true
         // several displays are painted into one picture; a single source goes to the encoder untouched
-        let several = sources.count > 1
-        painter = several ? CIContext() : nil
-        let attributes: [String: Any]? = several ? [
-            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
-            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-        ] : nil
-        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attributes)
-        guard writer.canAdd(input) else { throw Failure("encoder", "The video encoder refused \(width)×\(height)") }
+        painter = sources.count > 1 ? CIContext() : nil
+        if sources.count > 1 {
+            let attributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+                kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            ]
+            CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
+        }
+        guard writer.canAdd(input) else { throw Failure("encoder", "The video file can't be written") }
         writer.add(input)
         writer.movieFragmentInterval = CMTime(value: 10, timescale: 1)   // after a crash all but the last seconds are still there
-        guard writer.startWriting() else { throw Failure("encoder", writer.error?.localizedDescription ?? "The video encoder did not start") }
+        guard writer.startWriting() else { throw Failure("encoder", writer.error?.localizedDescription ?? "The video file can't be written") }
         writer.startSession(atSourceTime: .zero)
     }
 
-    /// A new picture of one source (on `queue`).
+    deinit { VTCompressionSessionInvalidate(encoder) }
+
+    /// A new picture of one source (on `inbox`). Never waits.
     func offer(_ buffer: CVPixelBuffer, at time: CMTime, to index: Int) {
-        let source = sources[index]
-        source.frames.append((buffer, time))
-        if source.frames.count > 5 { source.frames.removeFirst() }   // never keep all of the stream's buffers; the next picture comes a little early then
-        if origin == nil && sources.allSatisfy({ !$0.frames.isEmpty }) {
-            origin = sources.compactMap { $0.frames.last?.time }.max()
+        sources[index].offer(buffer, at: time)
+        guard !began else { return }
+        let times = sources.map { $0.newest }
+        guard times.allSatisfy({ $0 != nil }), let first = times.compactMap({ $0 }).max() else { return }
+        began = true
+        queue.async { [self] in
+            origin = first
+            lastTick = VideoTrack.clock; lastRoom = lastTick
             let ticker = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
             ticker.schedule(deadline: .now(), repeating: 1 / Double(fps), leeway: .milliseconds(1))
-            ticker.setEventHandler { [weak self] in
-                // a little behind the clock, so that every picture that belongs to a slot has arrived
-                self?.write(until: CMClockGetTime(CMClockGetHostTimeClock()) - CMTime(value: 60, timescale: 1000))
-            }
+            ticker.setEventHandler { [weak self] in self?.tick() }
             ticker.resume()
             timer = ticker
             started.signal()
         }
     }
 
-    private func write(until limit: CMTime) {
-        guard let origin = origin else { return }
-        if writer.status == .failed {   // a full disk…: say so at once, the app then saves what there is
+    private func slotTime(_ slot: Int64) -> CMTime { CMTime(value: slot, timescale: CMTimeScale(fps)) }
+
+    /// The newest slot at this moment of the clock.
+    private func newestSlot(at time: CMTime) -> Int64 {
+        guard let origin = origin else { return -1 }
+        return Int64(((time - origin).seconds * Double(fps) + 0.001).rounded(.down))
+    }
+
+    private func tick() {
+        let now = VideoTrack.clock
+        longestStall = max(longestStall, now - lastTick)
+        // a little behind the clock, so that every picture that belongs to a slot has arrived
+        let behind = CMTime(seconds: max(0.02, 2 / Double(fps)), preferredTimescale: 1000)
+        fill { CMClockGetTime(CMClockGetHostTimeClock()) - behind }
+        lastTick = VideoTrack.clock
+        if hasRoom { lastRoom = lastTick } else if lastTick - lastRoom > 5 {
+            gate.lock(); if problem == nil { problem = "The video encoder does not answer" }; gate.unlock()
+        }
+        watch()
+    }
+
+    /// Writes the slots that are due, as long as the encoder has room. The clock is read again for each one, because painting takes time.
+    private func fill(_ clock: () -> CMTime) {
+        gate.lock(); let trouble = problem; gate.unlock()
+        if trouble != nil || writer.status == .failed {   // a full disk…: say so at once, the app then saves what there is
             if !reported {
                 reported = true
-                Output.send(["event": "stopped", "code": "encoder", "message": writer.error?.localizedDescription ?? "The video encoder stopped"])
+                Output.send(["event": "stopped", "code": "encoder", "message": trouble ?? writer.error?.localizedDescription ?? "The video encoder stopped"])
             }
             return
         }
-        let half = CMTime(value: 1, timescale: CMTimeScale(fps * 2))
-        while input.isReadyForMoreMediaData {   // if the encoder is busy, the missed slots follow on the next tick
-            let slot = CMTime(value: next, timescale: CMTimeScale(fps))
-            let time = origin + slot
-            if time > limit { return }
-            if let end = end, time > end { return }
-            for source in sources {
-                while source.frames.count > 1 && source.frames[1].time <= time + half { source.frames.removeFirst() }
-            }
-            guard let picture = painter == nil ? sources[0].frames[0].buffer : paint(), adaptor.append(picture, withPresentationTime: slot) else { return }
-            next += 1
+        while hasRoom {
+            var limit = clock()
+            if let end = end, limit > end { limit = end }
+            guard let slot = pacer.take(due: newestSlot(at: limit)) else { return }
+            write(slot)
         }
     }
 
-    private func paint() -> CVPixelBuffer? {
-        guard let pool = adaptor.pixelBufferPool, let painter = painter, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    private var hasRoom: Bool { gate.lock(); defer { gate.unlock() }; return inEncoder < (fps > 60 ? 4 : 3) }
+
+    private func write(_ slot: Int64) {
+        guard let origin = origin else { return }
+        let time = origin + slotTime(slot) + CMTime(value: 1, timescale: CMTimeScale(fps * 2))
+        let pictures = sources.compactMap { $0.show(at: time) }
+        guard pictures.count == sources.count else { return }
+        let numbers = pictures.map { $0.number }
+        guard let buffer = painter == nil ? pictures[0].buffer : paint(pictures, numbers) else { return }
+        if numbers == lastNumbers { repeated += 1 }
+        lastNumbers = numbers
+        if lastSlot >= 0 { longestGap = max(longestGap, slot - lastSlot) }
+        lastSlot = slot
+        windowWritten += 1
+
+        gate.lock(); inEncoder += 1; handed += 1; gate.unlock()
+        let begin = VideoTrack.clock
+        let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: buffer, presentationTimeStamp: slotTime(slot), duration: .invalid, frameProperties: nil, infoFlagsOut: nil) { [self] status, flags, sample in
+            let took = VideoTrack.clock - begin
+            fileQueue.async { [self] in store(status, flags, sample, took) }
+        }
+        if status != noErr { fileQueue.async { [self] in store(status, [], nil, 0) } }
+    }
+
+    /// On `fileQueue`, in the order of the pictures.
+    private func store(_ status: OSStatus, _ flags: VTEncodeInfoFlags, _ sample: CMSampleBuffer?, _ took: Double) {
+        var failure: String?
+        var stored = false
+        if status != noErr { failure = "The video encoder stopped (\(status))" }
+        else if let sample = sample, !flags.contains(.frameDropped) {
+            // leaving out a compressed picture would damage those after it: wait, the pacer slows down meanwhile
+            for _ in 0..<2000 where !input.isReadyForMoreMediaData && writer.status == .writing { Thread.sleep(forTimeInterval: 0.001) }
+            if input.isReadyForMoreMediaData && writer.status == .writing { stored = input.append(sample) }
+            if !stored { failure = writer.error?.localizedDescription ?? "The video file can't be written" }
+        }
+        gate.lock(); defer { gate.unlock() }
+        inEncoder -= 1
+        encodeTime += took; worstEncode = max(worstEncode, took)
+        if stored { written += 1 } else if failure == nil { encoderDropped += 1 }
+        if problem == nil { problem = failure }
+    }
+
+    /// Several displays in one picture. Unchanged ones are not painted again.
+    private func paint(_ pictures: [PictureSource.Picture], _ numbers: [Int]) -> CVPixelBuffer? {
+        if let painted = painted, painted.numbers == numbers { return painted.buffer }
+        guard let pool = pool, let painter = painter, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let begin = VideoTrack.clock
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
         guard let output = made else { return nil }
         let full = CGRect(x: 0, y: 0, width: width, height: height)
         var picture = CIImage(color: .black).cropped(to: full)
-        for source in sources {
-            let image = CIImage(cvPixelBuffer: source.frames[0].buffer)
+        for (source, content) in zip(sources, pictures) {
+            let image = CIImage(cvPixelBuffer: content.buffer)
             // Core Image counts from the bottom left
             let move = CGAffineTransform(translationX: source.place.minX, y: CGFloat(height) - source.place.maxY)
             picture = image.transformed(by: move).composited(over: picture)
         }
         painter.render(picture, to: output, bounds: full, colorSpace: space)
-        CVBufferSetAttachment(output, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
-        CVBufferSetAttachment(output, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
-        CVBufferSetAttachment(output, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        painted = (numbers, output)
+        let took = VideoTrack.clock - begin
+        paints += 1; paintTime += took; worstPaint = max(worstPaint, took)
         return output
+    }
+
+    /// Tells the app (once) when this Mac writes clearly fewer pictures than asked for.
+    private func watch() {
+        let slots = pacer.next - windowStart
+        guard slots >= Int64(fps) * 2 else { return }
+        if !saidSlow && Double(windowWritten) < Double(slots) * 0.85 {
+            saidSlow = true
+            Output.send(["event": "slow", "fps": Int((Double(windowWritten) / Double(slots) * Double(fps)).rounded()), "wanted": fps])
+        }
+        windowStart = pacer.next; windowWritten = 0
     }
 
     /// The user pressed stop: nothing later than this belongs to the recording, although closing the streams takes a moment.
@@ -398,30 +588,57 @@ final class VideoTrack: @unchecked Sendable {
 
     /// Writes everything up to `end` and closes the file. Returns the length in seconds.
     func finish(at end: CMTime) throws -> Double {
-        queue.sync { timer?.cancel(); timer = nil }
-        for _ in 0..<100 {   // up to 2 s for a busy encoder
-            let complete: Bool = queue.sync {
-                write(until: end)
-                guard let origin = origin, writer.status == .writing else { return true }
-                return origin + CMTime(value: next, timescale: CMTimeScale(fps)) > end
+        let slots: Int64 = try queue.sync { () throws -> Int64 in
+            timer?.cancel(); timer = nil
+            self.end = end
+            guard origin != nil else { throw Failure("noFrames", "macOS sent no picture") }
+            let last = max(0, newestSlot(at: end))
+            for _ in 0..<1000 {   // up to 2 s for a busy encoder
+                fill { end }
+                if pacer.next >= last && hasRoom { break }
+                Thread.sleep(forTimeInterval: 0.002)
             }
-            if complete { break }
-            Thread.sleep(forTimeInterval: 0.02)
+            if lastSlot < last { write(last) }   // always there: it ends the video
+            sources.forEach { $0.clear() }
+            painted = nil
+            return last + 1
         }
-        let frames: Int64 = queue.sync { sources.forEach { $0.frames.removeAll() }; return next }
-        guard writer.status == .writing else { throw Failure("encoder", writer.error?.localizedDescription ?? "The video encoder stopped") }
+        VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid)
+        fileQueue.sync {}
+        gate.lock(); let trouble = problem; gate.unlock()
+        if let trouble = trouble { throw Failure("encoder", trouble) }
+        guard writer.status == .writing else { throw Failure("encoder", writer.error?.localizedDescription ?? "The video file can't be written") }
         input.markAsFinished()
+        writer.endSession(atSourceTime: slotTime(slots))   // the last picture stays until then
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         guard done.wait(timeout: .now() + 30) == .success, writer.status == .completed else {
             throw Failure("encoder", writer.error?.localizedDescription ?? "The video file could not be finished")
         }
-        return Double(frames) / Double(fps)
+        return Double(slots) / Double(fps)
     }
 
     func cancel() {
         queue.sync { timer?.cancel(); timer = nil }
+        VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid)
+        fileQueue.sync {}
         if writer.status == .writing { writer.cancelWriting() }
+    }
+
+    /// What happened to the pictures, for the log, the tests and the note to the user. Times in milliseconds, clock times in seconds.
+    func report(slots: Int64) -> [String: Any] {
+        var id: CFString?, hardware: CFBoolean?
+        _ = withUnsafeMutablePointer(to: &id) { VTSessionCopyProperty(encoder, key: kVTCompressionPropertyKey_EncoderID, allocator: nil, valueOut: $0) }
+        _ = withUnsafeMutablePointer(to: &hardware) { VTSessionCopyProperty(encoder, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, allocator: nil, valueOut: $0) }
+        func ms(_ seconds: Double) -> Double { (seconds * 10000).rounded() / 10 }
+        return queue.sync { () -> [String: Any] in
+            gate.lock(); defer { gate.unlock() }
+            return ["encoder": (id as String?) ?? "?", "hardware": hardware.map { CFBooleanGetValue($0) } ?? false,
+                    "encodeMs": ms(encodeTime / Double(max(1, handed))), "encodeMsWorst": ms(worstEncode),
+                    "paints": paints, "paintMs": ms(paintTime / Double(max(1, paints))), "paintMsWorst": ms(worstPaint), "stallMs": ms(longestStall),
+                    "sources": sources.map { $0.report }, "origin": origin?.seconds ?? 0,
+                    "slots": slots, "written": written, "repeated": repeated, "skipped": slots - Int64(written), "encoderDropped": encoderDropped, "longestGap": longestGap]
+        }
     }
 }
 
@@ -563,7 +780,7 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
         video = track
         for job in jobs {
             let stream = SCStream(filter: job.filter, configuration: job.config, delegate: self)
-            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: track.queue)
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: track.inbox)
             pictures.append((stream, job.display))
         }
         for picture in pictures { try waitForDone(15) { picture.stream.startCapture(completionHandler: $0) } }
@@ -677,7 +894,10 @@ final class Recording: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudi
         let origin = video?.origin ?? tracks.compactMap { $0.first }.min()
         var result: [String: Any] = ["audio": Recording.summary(tracks, origin: origin)]
         if let video = video {
-            result["duration"] = try video.finish(at: end)
+            let duration = try video.finish(at: end)
+            let report = video.report(slots: Int64((duration * Double(video.fps)).rounded()))
+            result["duration"] = duration
+            result["report"] = report
             result["video"] = video.url.path
             result["width"] = video.width; result["height"] = video.height; result["fps"] = video.fps
         }
@@ -720,41 +940,93 @@ enum SelfTest {
         return buffer
     }
 
-    /// Three seconds through the same writer a real recording uses: one source with 60 pictures/s, then two
-    /// "displays" side by side. The sound starts half a second late and has a gap that must become silence.
+    /// Like a real screen: every picture shows where the white bar is at that very moment and carries the time it was made, however late
+    /// this program gets to run. `rate` new pictures a second for `seconds`; the sound comes from a thread of its own.
+    static func record(_ name: String, into folder: String, places: [CGRect], fps: Int, rate: Int, seconds: Double) throws -> [String: Any] {
+        let sub = (folder as NSString).appendingPathComponent(name)
+        try? FileManager.default.removeItem(atPath: sub)
+        try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
+        let colors = [CGColor(red: 0.9, green: 0.2, blue: 0.25, alpha: 1), CGColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1)]
+        // drawn beforehand, so that the test itself costs nothing while it runs; the bar is back at the left after `round` pictures
+        let round = Int(places[0].width) / 8
+        var drawn: [[CVPixelBuffer]] = []
+        for (index, place) in places.enumerated() {
+            var row: [CVPixelBuffer] = []
+            for step in 0..<round {
+                guard let buffer = picture(Int(place.width), Int(place.height), step, colors[index]) else { throw Failure("failed", "No picture buffer") }
+                row.append(buffer)
+            }
+            drawn.append(row)
+        }
+        let pictures = drawn
+        let size = places.reduce(CGRect.zero) { $0.union($1) }
+        let track = try VideoTrack(folder: sub, width: Int(size.width), height: Int(size.height), fps: fps, kbps: 4000, sources: places.map { PictureSource(place: $0) })
+        let sound = SoundTrack(kind: "sys", folder: sub)
+        let clock: () -> CMTime = { CMClockGetTime(CMClockGetHostTimeClock()) }
+        let begin = clock()
+
+        // a tone from 0.5 s on, silent between 1.3 and 2 s: the missing part must become silence of the right length
+        let soundDone = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            defer { soundDone.signal() }
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else { return }
+            for part in 50..<Int(seconds * 100) where !(130..<200).contains(part) {
+                let time = begin + CMTime(value: CMTimeValue(part), timescale: 100)
+                while clock() < time { Thread.sleep(forTimeInterval: 0.002) }
+                guard let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480), let data = pcm.floatChannelData else { return }
+                pcm.frameLength = 480
+                for i in 0..<480 {
+                    let phase: Double = Double(part * 480 + i) * 2.0 * Double.pi * 440.0 / 48000.0
+                    let value = Float(sin(phase) * 0.4)
+                    data[0][i] = value; data[1][i] = value
+                }
+                sound.append(pcm, at: time)
+            }
+        }
+
+        var last = -1, late = 0.0, before = 0.0
+        while true {
+            let now = clock(), elapsed = (now - begin).seconds
+            if elapsed >= seconds { break }
+            let step = Int(elapsed * Double(rate))
+            if step != last {
+                late = max(late, elapsed - before); before = elapsed; last = step
+                track.inbox.async { for index in places.indices { track.offer(pictures[index][step % round], at: now, to: index) } }
+            }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        let end = clock()
+        track.stop(at: end)
+        soundDone.wait()
+        track.inbox.sync {}
+        let duration = try track.finish(at: end)
+        var result = track.report(slots: Int64((duration * Double(fps)).rounded()))
+        result["test"] = name; result["fps"] = fps; result["rate"] = rate; result["round"] = round; result["width"] = track.width; result["height"] = track.height
+        result["duration"] = duration
+        result["begin"] = begin.seconds; result["wall"] = (end - (track.origin ?? begin)).seconds   // how long it really took
+        result["feedGapMs"] = (late * 1000).rounded()
+        result["audio"] = Recording.summary([sound], origin: track.origin)
+        Output.send(result)
+        return result
+    }
+
     static func run(_ folder: String) throws {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        let red = CGColor(red: 0.9, green: 0.2, blue: 0.25, alpha: 1), blue = CGColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1)
-        for several in [false, true] {
-            let sub = (folder as NSString).appendingPathComponent(several ? "two" : "one")
-            try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
-            let places = several ? [CGRect(x: 0, y: 0, width: 640, height: 480), CGRect(x: 640, y: 120, width: 320, height: 240)] : [CGRect(x: 0, y: 0, width: 640, height: 480)]
-            let track = try VideoTrack(folder: sub, width: several ? 960 : 640, height: 480, fps: 60, kbps: 4000, sources: places.map { PictureSource(place: $0) })
-            let sound = SoundTrack(kind: "sys", folder: sub)
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else { throw Failure("failed", "No sound format") }
-            let begin = CMClockGetTime(CMClockGetHostTimeClock())
-            for step in 0..<180 {
-                let time = begin + CMTime(value: CMTimeValue(step), timescale: 60)
-                while CMClockGetTime(CMClockGetHostTimeClock()) < time { Thread.sleep(forTimeInterval: 0.002) }
-                for (index, place) in places.enumerated() {
-                    guard let buffer = picture(Int(place.width), Int(place.height), step, index == 0 ? red : blue) else { throw Failure("failed", "No picture buffer") }
-                    track.queue.sync { track.offer(buffer, at: time, to: index) }
-                }
-                if step >= 30 && !(80..<120).contains(step), let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 800), let data = pcm.floatChannelData {
-                    pcm.frameLength = 800
-                    for i in 0..<800 {
-                        let phase: Double = Double(step * 800 + i) * 2.0 * Double.pi * 440.0 / 48000.0
-                        let value = Float(sin(phase) * 0.4)
-                        data[0][i] = value; data[1][i] = value
-                    }
-                    sound.append(pcm, at: time)
-                }
-            }
-            let end = CMClockGetTime(CMClockGetHostTimeClock())
-            let duration = try track.finish(at: end)
-            Output.send(["test": several ? "two" : "one", "video": track.url.path, "duration": duration, "width": track.width, "height": track.height,
-                         "audio": Recording.summary([sound], origin: track.origin)])
+        // two recordings at full load: a slow Mac may leave out pictures here, but must do it evenly, keep the time and say so
+        var all = [try record("one", into: folder, places: [CGRect(x: 0, y: 0, width: 640, height: 480)], fps: 60, rate: 60, seconds: 3)]
+        all.append(try record("two", into: folder, places: [CGRect(x: 0, y: 0, width: 640, height: 480), CGRect(x: 640, y: 120, width: 320, height: 240)], fps: 60, rate: 60, seconds: 3))
+        // and one that this Mac can carry with room to spare, going by what a picture just cost: nothing at all may get lost.
+        // A virtual Mac sometimes stands still for a moment, so it gets three tries; every one is in the report
+        let cost = (all[0]["encodeMs"] as? Double ?? 0)
+        let fps = [60, 30, 20].first { cost * 3 < 1000 / Double($0) } ?? 15
+        for _ in 0..<3 {
+            let easy = try record("easy", into: folder, places: [CGRect(x: 0, y: 0, width: 320, height: 480)], fps: fps, rate: fps, seconds: 3)
+            all.append(easy)
+            let source = (easy["sources"] as? [[String: Any]])?.first ?? [:]
+            if (easy["skipped"] as? Int64 ?? 1) == 0 && (source["pushedOut"] as? Int ?? 1) + (source["passedOver"] as? Int ?? 1) == 0 { break }
         }
+        let file = URL(fileURLWithPath: folder).appendingPathComponent("report.json")
+        try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]).write(to: file)
     }
 }
 

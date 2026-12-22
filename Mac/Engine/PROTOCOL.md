@@ -25,6 +25,8 @@ any system: `Mac/FakeHelper.cs`.
 
 Event: `{"event":"stopped","code":…,"message":…}`: macOS ended the capture (Stop Sharing in the menu bar, a display was unplugged). Code `encoder`: the video can't be written any more (full disk). The app then sends `stop`.
 
+Event: `{"event":"slow","fps":…,"wanted":…}`: this Mac writes clearly fewer pictures than asked for (once per recording, measured over 2 s).
+
 `start`: `source` (`all`, `display`, `area`, `window`, `audio`), `displays` (ids; empty = all), `rect` (`[x, y, w, h]`, points from the top left
 of the display), `window` (id), `fps`, `kbps`, `cursor`, `mic`, `micId` (empty = default), `sys`, `dir` (existing folder for the files), `pid`.
 
@@ -32,7 +34,11 @@ of the display), `window` (id), `fps`, `kbps`, `cursor`, `mic`, `micId` (empty =
 - `hidden` false: the app had no window yet, so there was nothing to leave out. Send `refresh` after opening one.
 - Coordinates are macOS' global points: origin at the top left of the main display.
 - `shot` files are raw BGRA, `width * 4` bytes per row, sRGB. The app deletes them.
-- The video is H.264 in a .mov with a constant frame rate and a key frame every second, at most 4096 pixels on a side and 4096 × 2304 pixels in all. The sound files are 16-bit PCM in .caf.
+- The video is H.264 in a .mov with a constant frame rate (places can be missing on a slow Mac) and a key frame every second, at most 4096 pixels on a side and 4096 × 2304 pixels in all. The sound files are 16-bit PCM in .caf.
+- `stop` also has `report`: `encoder`, `hardware`, `encodeMs`, `encodeMsWorst`, `paintMs`, `paintMsWorst` (several displays in one picture), `stallMs` (the longest time the
+  writer itself did not run), `slots` = `written` + `skipped` (+ `encoderDropped` in `skipped`), `repeated`, `longestGap` (slots), `origin` and per source `offered` = `shown` +
+  `pushedOut` (the writer was late) + `passedOver` (more pictures than places in the video) + `left` (after the end), `firstTime`, `lastTime` (Mac clock, seconds).
+- A Mac that can't keep up leaves out every 2nd, 3rd… picture: those that are written are evenly spread and at their right time, and the length stays right.
 - `source` `audio`: `width` and `height` are 0 and `stop` answers with `audio` only. `delays` in `start` has only the tracks whose first sound has arrived.
 - `delay`: seconds from the first video frame to the start of the sound (negative: the sound started earlier).
 

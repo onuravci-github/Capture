@@ -124,6 +124,13 @@ public sealed class RecordingSession
             status?.Invoke(Loc.T("status.preparing"));
             var v = Engine.Text(o, "video");
             if (v.Length > 0) { Take.Video = v; dv = Engine.Number(o, "duration"); (Take.Width, Take.Height) = ((int)Engine.Number(o, "width"), (int)Engine.Number(o, "height")); }
+            if (o.TryGetProperty("report", out var rep) && rep.ValueKind == JsonValueKind.Object)
+            {
+                Log.Write("Video report: " + rep.GetRawText());
+                double slots = Engine.Number(rep, "slots"), skipped = Engine.Number(rep, "skipped");
+                // a hiccup at the start isn't worth a word
+                if (slots > 0 && skipped / slots > 0.1 && skipped > Take.Fps / 2) Kept = (int)Math.Max(1, Math.Round(Take.Fps * (slots - skipped) / slots));
+            }
             foreach (var a in Engine.List(o, "audio"))
             {
                 double delay = Engine.Number(a, "delay"), secs = Engine.Number(a, "seconds");
@@ -154,6 +161,9 @@ public sealed class RecordingSession
         foreach (var t in tracks) try { File.Delete(t.path); } catch { }
         return Take;
     }
+
+    /// <summary>Pictures a second (on average) if this Mac was too slow for the chosen rate, otherwise 0.</summary>
+    public int Kept { get; private set; }
 
     /// <summary>Something the user must know although the recording is there.</summary>
     public string Problem { get; private set; }

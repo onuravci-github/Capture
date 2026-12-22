@@ -22,6 +22,8 @@ public static class Engine
 
     /// <summary>macOS ended the running capture by itself (code, message). Not on the UI thread.</summary>
     public static event Action<string, string> Stopped;
+    /// <summary>The Mac can't keep up: pictures a second it manages, and wanted. Not on the UI thread.</summary>
+    public static event Action<int, int> Slow;
     /// <summary>The helper is gone (crashed or was killed). Not on the UI thread.</summary>
     public static event Action Died;
 
@@ -75,6 +77,7 @@ public static class Engine
                     if (o.TryGetProperty("ok", out var ok) && ok.GetBoolean()) waiting.TrySetResult(o);
                     else waiting.TrySetException(new EngineException(Text(o, "code"), Text(o, "message")));
                 }
+                else if (Text(o, "event") == "slow") Slow?.Invoke((int)Number(o, "fps"), (int)Number(o, "wanted"));
                 else if (Text(o, "event") == "stopped") Stopped?.Invoke(Text(o, "code"), Text(o, "message"));
             }
         }

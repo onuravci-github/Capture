@@ -124,6 +124,8 @@ static class MacTests
             lock (box) Check("export " + f.Id, good, why ?? $"{d:0.00} s");
         }));
 
+        await InStep(box);
+
         // audio only, a window that is gone, no permission, no source
         sess = new RecordingSession(s, new CaptureTarget { Kind = SourceKind.Audio }); await sess.StartAsync(); await Task.Delay(300); take = await sess.StopAsync();
         Check("audio only", !take.HasVideo && take.HasAudio && take.Duration > 1.4, take.Duration);
@@ -135,6 +137,9 @@ static class MacTests
         Check("cancelled recording leaves no files", !Directory.Exists(sess.Take.Dir));
         Fake("nomic");
         sess = new RecordingSession(s, new CaptureTarget { Kind = SourceKind.Screen, Display = FakeDisplays[0] }); await sess.StartAsync(); Check("microphone refused: video and Mac sound go on, with a warning", !sess.HasMic && sess.HasSys && sess.Warning.Contains(Loc.T("mac.err.noMicPermission"))); await sess.AbortAsync();
+        Fake("overload"); int told = 0; void OnSlow(int f, int w) => told = f; Engine.Slow += OnSlow;
+        sess = new RecordingSession(s, new CaptureTarget { Kind = SourceKind.Screen, Display = FakeDisplays[0] }); await sess.StartAsync(); await Task.Delay(300); await sess.StopAsync(); Engine.Slow -= OnSlow;
+        Check("a Mac that can't keep up: the app hears it", told == 24 && sess.Kept is > 0 and < 30, $"{told}, on average {sess.Kept}");
         Fake("crash");
         var died = new TaskCompletionSource(); void OnDied() => died.TrySetResult(); Engine.Died += OnDied;
         sess = new RecordingSession(s, new CaptureTarget { Kind = SourceKind.Screen, Display = FakeDisplays[0] }); await sess.StartAsync(); await Task.WhenAny(died.Task, Task.Delay(15000)); Engine.Died -= OnDied;
@@ -147,24 +152,118 @@ static class MacTests
         Check("release notes by language", MacUpdate.Notes("New\r\n\r\n## Türkçe\r\nYeni", true) == "Yeni" && MacUpdate.Notes("New\n\n## Türkçe\nYeni", false) == "New");
     }
 
-    /// <summary>What the real helper wrote in its own test on a Mac: length, frame rate, key frames, both displays, silence in the gap.</summary>
+    /// <summary>
+    /// What the real helper wrote in its own test on a Mac (report.json says how it went). It is checked against what the engine promises on
+    /// every Mac: right length, every picture at its own time, sound in step, missing pictures evenly spread and all accounted for. How many it
+    /// manages depends on the Mac; the "easy" recording is one this Mac can carry, and there nothing may be missing.
+    /// </summary>
     static void CheckHelper(string dir)
     {
-        foreach (var (sub, w) in new[] { ("one", 640), ("two", 960) })
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "report.json")));
+        var all = doc.RootElement.EnumerateArray().ToList(); int n = 0;
+        foreach (var r in all)
         {
-            var v = Path.Combine(dir, sub, "video.mov"); var a = Path.Combine(dir, sub, "sys.caf");
-            Check(sub + ": size", Ff.ProbeSize(v) == (w, 480), Ff.ProbeSize(v));
-            double d = Ff.ProbeDuration(v); Check(sub + ": length", d is > 2.7 and < 3.3, d);
-            Check(sub + ": H.264, 60 frames/s", Probe(v, "-show_entries stream=codec_name,avg_frame_rate") == "h264,60/1", Probe(v, "-show_entries stream=codec_name,avg_frame_rate"));
-            var frames = Probe(v, "-show_entries packet=pts_time,flags").Split('\n').Select(l => l.Trim().Split(',')).Where(p => p.Length > 1).ToList();
-            var times = frames.Select(p => double.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture)).ToList();
-            Check(sub + ": constant frame rate", times.Zip(times.Skip(1), (x, y) => Math.Abs(y - x - 1 / 60.0)).All(e => e < 0.002), times.Count);
-            Check(sub + ": a key frame every second", frames.Count(p => p[1].StartsWith("K")) >= 3, frames.Count(p => p[1].StartsWith("K")));
-            Check(sub + ": sound", Loud(a, 0, 0.5, "anull") > -30, Loud(a, 0, 0.5, "anull")); Check(sub + ": the gap is silence", Loud(a, 1.0, 0.3, "anull") < -60, Loud(a, 1.0, 0.3, "anull"));
-            // a white bar moves in every picture: repeated ones mean that the writer dropped some
-            var kept = Ff.RunWithTimeout(Ff.Ffmpeg, $"-hide_banner -i {Ff.Q(v)} -vf mpdecimate=hi=64:lo=32:frac=0.0001 -f null -", 20000).stderr; var m = Regex.Matches(kept, @"frame=\s*(\d+)"); int distinct = m.Count == 0 ? 0 : int.Parse(m[^1].Groups[1].Value);
-            Check(sub + ": pictures in motion are not lost", distinct >= times.Count * 0.85, $"{distinct} of {times.Count}");
-            var png = Path.Combine(dir, sub + ".png"); Ff.RunAsync($"-y -ss 1 -i {Ff.Q(v)} -frames:v 1 -update 1 {Ff.Q(png)}").Wait(); Check(sub + ": picture", File.Exists(png));
+            n++;
+            double N(string k) => Engine.Number(r, k);
+            var src = Engine.List(r, "sources").ToList(); double P(string k) => Engine.Number(src[0], k);
+            string name = Engine.Text(r, "test"); int fps = (int)N("fps"), rate = (int)N("rate"), round = (int)N("round"), slots = (int)N("slots"), written = (int)N("written");
+            Console.WriteLine($"INFO  {name}: {fps} fps, encoder {Engine.Text(r, "encoder")} ({(Engine.Flag(r, "hardware") ? "hardware" : "software")}), one picture {N("encodeMs")} ms (worst {N("encodeMsWorst")}), painting {N("paintMs")} ms (worst {N("paintMsWorst")}), writer stood still {N("stallMs")} ms, test stood still {N("feedGapMs")} ms");
+            Console.WriteLine($"INFO  {name}: offered {P("offered")}, shown {P("shown")}, pushed out {P("pushedOut")}, passed over {P("passedOver")}, left {P("left")}; places {slots}, written {written} ({N("repeated")} repeated), skipped {N("skipped")}, by the encoder {N("encoderDropped")}, longest gap {N("longestGap")}; first {P("firstTime"):0.000}, last {P("lastTime"):0.000}, start {N("origin"):0.000}");
+            if (name == "easy" && n < all.Count) { Console.WriteLine("INFO  easy: something was missing, the next try counts"); continue; }
+
+            var v = Path.Combine(dir, name, "video.mov"); var audio = Engine.List(r, "audio").FirstOrDefault();
+            Check(name + ": size", Ff.ProbeSize(v) == ((int)N("width"), (int)N("height")), Ff.ProbeSize(v));
+            Check(name + ": H.264", Probe(v, "-show_entries stream=codec_name") == "h264");
+            double len = Ff.ProbeDuration(v), wall = N("wall");
+            Check(name + ": as long as it really took", Math.Abs(len - wall) < 1.5 / fps + 0.002 && Math.Abs(len - N("duration")) < 0.002, $"{len:0.000} of {wall:0.000} s");
+            Check(name + ": every offered picture is accounted for", src.All(x => Engine.Number(x, "offered") == Engine.Number(x, "shown") + Engine.Number(x, "pushedOut") + Engine.Number(x, "passedOver") + Engine.Number(x, "left") && Engine.Number(x, "left") >= 0));
+
+            var packets = Probe(v, "-show_entries packet=pts_time,flags").Split('\n').Select(l => l.Trim().Split(',')).Where(p => p.Length > 1).ToList();
+            var places = packets.Select(p => double.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture) * fps).ToList();
+            var at = places.Select(p => (int)Math.Round(p)).ToList();
+            Check(name + ": all on the grid of the frame rate", places.All(p => Math.Abs(p - Math.Round(p)) < 0.05) && at.Zip(at.Skip(1), (x, y) => y > x).All(x => x) && at[0] == 0 && at[^1] == slots - 1, $"{at[0]}…{at[^1]} of {slots}");
+            Check(name + ": as many pictures as reported", at.Count == written && slots == written + N("skipped"), $"{at.Count} / {written}");
+            var keys = places.Where((_, k) => packets[k][1].StartsWith('K')).Append(slots).ToList();
+            Check(name + ": a key frame at least every second or so", keys.Zip(keys.Skip(1), (x, y) => (y - x) / fps).Max() < 1.3, keys.Count - 1);
+
+            // where the white bar stands tells when a picture was made: compare with the place it got in the video
+            var rows = Raw($"-i {Ff.Q(v)} -vf \"crop={round * 8}:2:0:240,format=gray\" -fps_mode passthrough -f rawvideo -"); int width = round * 8;
+            Check(name + ": every picture can be read", rows.Length == at.Count * width * 2, rows.Length / (width * 2));
+            double ahead = 0, behind = 0; int distinct = 0, before = -1; double offset = N("origin") - N("begin");
+            for (int k = 0; k < Math.Min(at.Count, rows.Length / (width * 2)); k++)
+            {
+                var row = rows.AsSpan(k * width * 2, width); int left = -1, right = -1;
+                for (int x = 0; x < width; x++) if (row[x] > 190) { if (left < 0) left = x; right = x; }
+                if (left < 0) continue;
+                int shown = (int)Math.Round((left == 0 && right < 38 ? right - 39 : left) / 8.0);
+                double due = (offset + (at[k] + 0.5) / fps) * rate; int expected = (int)due;
+                int off = ((shown - expected) % round + round + round / 2) % round - round / 2;   // pictures ahead (+) or behind (-)
+                ahead = Math.Max(ahead, off * 1000.0 / rate); behind = Math.Max(behind, -off * 1000.0 / rate);
+                if (shown != before) distinct++; before = shown;
+            }
+            Check(name + ": no picture comes too early", ahead <= 52, $"{ahead:0} ms");
+            Check(name + ": no picture comes too late", behind <= 52 + N("feedGapMs"), $"{behind:0} ms");
+            // a gap may be as long as this Mac stood still, plus the even step it falls back to
+            double gap = at.Zip(at.Skip(1), (x, y) => y - x).DefaultIfEmpty(1).Max() * 1000.0 / fps, still = N("stallMs") + N("encodeMsWorst") + N("paintMsWorst");
+            Check(name + ": missing pictures are spread evenly", gap <= still + 200, $"longest gap {gap:0} ms, the Mac stood still up to {still:0} ms");
+            if (name == "easy") Check("easy: no picture is lost", at.Count == slots && P("pushedOut") + P("passedOver") + N("encoderDropped") == 0 && distinct >= P("shown") - 1, $"{distinct} different pictures, {P("shown")} shown, {P("offered")} offered in {n - all.Count(x => Engine.Text(x, "test") != "easy")} tries");
+
+            // sound: a tone from 0.5 s after the start, silent from 1.3 to 2 s
+            var caf = Path.Combine(dir, name, "sys.caf"); double delay = Engine.Number(audio, "delay");
+            Check(name + ": sound", Loud(caf, 0, 0.5, "anull") > -30, Loud(caf, 0, 0.5, "anull")); Check(name + ": the gap is silence", Loud(caf, 1.0, 0.3, "anull") < -60, Loud(caf, 1.0, 0.3, "anull"));
+            var mixed = TakeFiles.MixAsync(Path.Combine(dir, name), [(caf, delay)], N("duration")).Result; double heard = Onset(mixed), should = 0.5 - offset;
+            Check(name + ": the sound starts with its picture", Math.Abs(heard - should) < 0.02, $"heard at {heard:0.000} s, made at {should:0.000} s, delay {delay:0.000}");
+            var png = Path.Combine(dir, name + ".png"); Ff.RunAsync($"-y -ss 1 -i {Ff.Q(v)} -frames:v 1 -update 1 {Ff.Q(png)}").Wait(); Check(name + ": picture", File.Exists(png));
+        }
+        Check("all recordings are there", new[] { "one", "two", "easy" }.All(k => all.Any(r => Engine.Text(r, "test") == k)));
+    }
+
+    /// <summary>What ffmpeg writes to its output.</summary>
+    static byte[] Raw(string args)
+    {
+        using var p = Ff.StartProcess(Ff.Ffmpeg, "-hide_banner -nostdin -v error " + args); var err = p.StandardError.ReadToEndAsync();
+        using var ms = new MemoryStream(); p.StandardOutput.BaseStream.CopyTo(ms); p.WaitForExit(); return ms.ToArray();
+    }
+
+    /// <summary>When the first sound of a file is heard (s).</summary>
+    static double Onset(string file)
+    {
+        var b = Raw($"-i {Ff.Q(file)} -vn -ac 1 -ar 48000 -f s16le -");
+        for (int i = 0; i + 1 < b.Length; i += 2) if (Math.Abs((int)BitConverter.ToInt16(b, i)) > 1500) return i / 2 / 48000.0;
+        return -1;
+    }
+
+    /// <summary>When the picture turns white (s).</summary>
+    static double Flash(string file)
+    {
+        var times = Probe(file, "-show_entries packet=pts_time").Split('\n').Select(t => double.Parse(t.Trim().TrimEnd(','), System.Globalization.CultureInfo.InvariantCulture)).Order().ToList();
+        var b = Raw($"-i {Ff.Q(file)} -vf scale=1:1,format=gray -fps_mode passthrough -f rawvideo -"); int i = Array.FindIndex(b, x => x > 128);
+        return i < 0 || i >= times.Count ? -1 : times[i];
+    }
+
+    /// <summary>A flash and a click at the same moment, recorded with sound that starts earlier (as measured on a real Mac) or later than the video: together in every saved file?</summary>
+    static async Task InStep(string box)
+    {
+        var dir = Path.Combine(box, "step"); Directory.CreateDirectory(dir); var video = Path.Combine(dir, "video.mov");
+        await Ff.RunAsync($"-y -f lavfi -i color=black:s=320x240:r=60 -t 4 -vf \"drawbox=c=white:t=fill:enable='gte(t,1.9999)'\" -c:v libx264 -preset ultrafast -g 60 -bf 0 -pix_fmt yuv420p {Ff.Q(video)}");
+        foreach (double delay in new[] { -0.4720997949, 0.35 })
+        {
+            string c = delay.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), caf = Path.Combine(dir, "sys.wav");
+            // silence, then a tone that starts exactly at the flash: written by hand, a filter would switch a whole block at once
+            int rate = 48000, first = (int)Math.Round((2 - delay) * rate), count = 5 * rate; double raw = first / (double)rate;
+            using (var w = new BinaryWriter(File.Create(caf)))
+            {
+                w.Write("RIFF"u8); w.Write(36 + count * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(count * 2);
+                for (int k = 0; k < count; k++) w.Write((short)(k < first ? 0 : 16000 * Math.Cos((k - first) * 2 * Math.PI * 1000 / rate)));
+            }
+            var take = new Take { Dir = dir, Video = video, Duration = 4, Width = 320, Height = 240, Fps = 60, Started = DateTime.Now }; take.Audio = await TakeFiles.MixAsync(dir, [(caf, delay)], 4);
+            double should = raw + delay; Check($"start difference {c} s is corrected in the mixed sound", Math.Abs(Onset(take.Audio) - should) < 0.002, $"click {Onset(take.Audio):0.0000}, right would be {should:0.0000}, uncorrected {raw:0.0000}");
+            foreach (var (fmt, q, start) in new[] { ("mp4", "high", 0.0), ("mp4", "copy", 1.3), ("mov", "copy", 0.0), ("mkv", "copy", 1.3), ("webm", "medium", 0.7) })
+            {
+                var o = new ExportOptions { Format = fmt, Quality = q, Start = start, End = 3.5, Encoder = "x264" }; var path = Path.Combine(dir, $"saved-{c}-{q}.{fmt}");
+                await Exporter.ExportAsync(take, o, path); double f = Flash(path), s = Onset(path);
+                Check($"saved {fmt} ({q}, from {start}): sound and picture together, start difference {c}", Math.Abs((s - f) - (should - 2)) < 0.012, $"flash {f:0.000}, click {s:0.000}");
+            }
         }
     }
 
@@ -245,6 +344,11 @@ static class MacTests
         Check("ended by macOS: review opens by itself", Pump(15, () => app.LastReview is { } r && r != rv)); rv = app.LastReview; Pump(2); Shot("16-review-audio", rv);
         Check("ended by macOS: says so", ShotToast.Open.Count == 1); if (ShotToast.Open.Count > 0) Shot("17-notification-ended", ShotToast.Open[0]); ShotToast.CloseAll();
         rv.Close(); Check("closing without saving asks first", Pump(3, () => !rv.IsVisible) && asked.LastOrDefault() == Loc.T("review.unsavedTitle"), asked.LastOrDefault());
+
+        // ---- a Mac that can't keep up
+        Fake("overload"); S.Source = "screen"; start = app.StartRecording(null, null); Pump(12, () => start.IsCompleted); Check("too slow: told during the recording", Pump(6, () => ShotToast.Open.Count == 1)); if (ShotToast.Open.Count > 0) Shot("17b-notification-slow", ShotToast.Open[0]);
+        stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); Check("too slow: told after the recording", app.LastReview is { SlowNoteShown: true }); Pump(1.5); Shot("17c-review-slow", app.LastReview); app.LastReview.Close(); Pump(0.3); ShotToast.CloseAll();
+        Check("no note when everything went well", !rv.SlowNoteShown);
 
         // ---- permissions refused
         asked.Clear(); Fake("noscreen"); S.Source = "screen"; app.ShowMain(); w = app.Main; Check("missing permission is explained", Pump(8, () => w.ScreenNoteShown)); Shot("18-no-screen-permission", w);

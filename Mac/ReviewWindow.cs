@@ -38,9 +38,12 @@ public sealed class ReviewWindow : Window
     readonly Image bigWave = new() { Stretch = Stretch.Fill, Margin = new Thickness(24, 40), Opacity = 0.95 };
     readonly string cutline = Files.Cutline();
 
+    readonly Control SlowNote;
+
     static TextBlock Mono(double size, string color) { var t = Ui.Text("", size, color); t.FontFamily = Overlay.Mono; return t; }
 
-    public ReviewWindow(Take t)
+    /// <param name="kept">Pictures a second the Mac managed, if it was too slow for the chosen rate; otherwise 0.</param>
+    public ReviewWindow(Take t, int kept = 0)
     {
         take = t; dur = Math.Max(0.1, t.Duration); end = dur;
         Title = Loc.T("review.windowTitle"); Width = 900; Height = 640; MinWidth = 700; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -74,6 +77,12 @@ public sealed class ReviewWindow : Window
         inText.HorizontalAlignment = HorizontalAlignment.Left; outText.HorizontalAlignment = HorizontalAlignment.Right; lenText.HorizontalAlignment = HorizontalAlignment.Center;
         var play = Ui.Col(0, Ui.Grid("Auto,Auto,*,Auto", "Auto", (playBtn, 0, 0), (posText, 1, 0), (trimBtns, 3, 0)), trim, new Panel { Margin = new Thickness(0, 3, 0, 0), Children = { inText, lenText, outText } });
         posText.Margin = new Thickness(6, 0, 0, 0); play.Margin = new Thickness(16, 10, 16, 0);
+
+        if (kept > 0)
+        {
+            var note = Ui.Grid("Auto,*", "Auto", (Ui.Icon("\uE946", 14, "Io"), 0, 0), (Ui.Text(Loc.F("mac.slow.review", kept, Math.Round(t.Fps)) + " " + Loc.T(t.Fps > 30 ? "mac.slow.tip60" : "mac.slow.tip"), 11.5, "TextDim", margin: new Thickness(8, 0, 0, 0), wrap: true), 1, 0));
+            note.Margin = new Thickness(0, 8, 0, 0); play.Children.Add(note); SlowNote = note;
+        }
 
         // options
         nameBox = new TextBox { Text = t.DefaultName };
@@ -346,6 +355,7 @@ public sealed class ReviewWindow : Window
     }
 
 #if LOCAL_TESTS
+    internal bool SlowNoteShown => SlowNote is { IsVisible: true };
     internal Player View => player;
     internal (double start, double end, double pos) Range => (start, end, pos);
     internal void TestTrim(double a, double b) { start = a; end = b; Seek(a); }

@@ -1,5 +1,5 @@
 # Builds the Mac version on real Macs, tests it there and keeps the packages. Started by hand (or by pushing the mac branch).
-# The Intel Mac packs both kinds; mac-arm.yml repeats the tests on Apple Silicon when a machine is free.
+# The Intel Mac packs both kinds.
 name: Mac
 on:
   workflow_dispatch:
