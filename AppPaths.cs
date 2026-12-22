@@ -3,7 +3,8 @@ using System.IO;
 namespace Capture;
 
 /// <summary>
-/// Capture's folders. Settings/log: %APPDATA%\Creaps\Capture, temporary recording parts: %LOCALAPPDATA%\Creaps\Capture.
+/// Capture's folders. Settings/log: %APPDATA%\Creaps\Capture, temporary recording parts: %LOCALAPPDATA%\Creaps\Capture
+/// (Mac: ~/Library/Application Support/Creaps/Capture and ~/Library/Caches/Creaps.Capture).
 /// If CREAPS_DATA_DIR is set, everything goes there and nothing is migrated from the old folder (for tests).
 /// On first start, if the new folder does not exist, settings are copied from the old %LOCALAPPDATA%\KesitKayit (the old folder is kept).
 /// </summary>
@@ -28,7 +29,9 @@ public static class AppPaths
                 else
                 {
                     _data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Creaps", "Capture");
+#if !MAC
                     if (!Directory.Exists(_data)) MigrateOld(_data);
+#endif
                 }
                 try { Directory.CreateDirectory(_data); } catch { }
                 return _data;
@@ -44,7 +47,11 @@ public static class AppPaths
             lock (Gate)
             {
                 _cache ??= Override is { } o ? Path.Combine(o, "Capture-cache")
+#if MAC
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", AppId);
+#else
                     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Creaps", "Capture");
+#endif
                 return _cache;
             }
         }

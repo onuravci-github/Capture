@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Capture for macOS (Avalonia). Export, settings, texts and the editor's geometry are the same files the Windows app compiles;
+       screens, sound and windows of other apps are recorded by Engine/CaptureHelper.swift (built by package.sh). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Capture</AssemblyName>
+    <RootNamespace>Capture</RootNamespace>
+    <Product>Capture</Product>
+    <Company>Creaps</Company>
+    <Authors>Onur AVCI</Authors>
+    <Copyright>© 2026 Onur AVCI</Copyright>
+    <!-- one version number for both systems: taken from the Windows project -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../Capture.csproj')), '(?&lt;=&lt;Version&gt;)[^&lt;]+').Value)</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DefineConstants>$(DefineConstants);MAC</DefineConstants>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+
+  <!-- shared with Windows -->
+  <ItemGroup>
+    <Compile Include="..\Take.cs;..\Exporter.cs;..\Ff.cs;..\Settings.cs;..\AppPaths.cs;..\ShotMath.cs;..\Localization\Loc.cs;..\Updates\UpdateCheck.cs" LinkBase="Shared" />
+    <EmbeddedResource Include="..\Localization\Strings.en.txt" LogicalName="Strings.en.txt" WithCulture="false" />
+    <EmbeddedResource Include="..\Localization\Strings.tr.txt" LogicalName="Strings.tr.txt" WithCulture="false" />
+    <EmbeddedResource Include="Strings.mac.en.txt" LogicalName="Strings.mac.en.txt" WithCulture="false" />
+    <EmbeddedResource Include="Strings.mac.tr.txt" LogicalName="Strings.mac.tr.txt" WithCulture="false" />
+    <AvaloniaResource Include="..\Assets\Capture-512.png" Link="Assets\Capture-512.png" />
+    <AvaloniaResource Include="menubar.png;menubar-rec.png" />
+  </ItemGroup>
+
+  <!-- self-tests (and the stand-in for the recording engine): only with -p:SelfTest=true, never in a release -->
+  <PropertyGroup Condition="'$(SelfTest)' == 'true'"><DefineConstants>$(DefineConstants);LOCAL_TESTS</DefineConstants></PropertyGroup>
+  <ItemGroup Condition="'$(SelfTest)' == 'true'"><PackageReference Include="Avalonia.Headless" Version="12.2.2" /></ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+</Project>

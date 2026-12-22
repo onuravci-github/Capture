@@ -11,6 +11,24 @@ static class Ff
     static string _ffmpeg, _ffprobe;
     public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+#if MAC
+    const string Exe = "";
+    /// <summary>
+    /// Search order: Capture.app/Contents/Helpers → next to the program (development) → PATH and the Homebrew folders, which an
+    /// app started from Finder does not have on its PATH. Null if not found.
+    /// </summary>
+    static string Find(string exe)
+    {
+        var dirs = new List<string> { Path.Combine(AppContext.BaseDirectory, "..", "Helpers"), Path.Combine(AppContext.BaseDirectory, "ffmpeg") };
+        dirs.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
+        dirs.Add("/opt/homebrew/bin"); dirs.Add("/usr/local/bin");
+        foreach (var d in dirs)
+            foreach (var name in OperatingSystem.IsWindows() ? new[] { exe + ".exe" } : new[] { exe })   // .exe: the development preview
+                try { var p = Path.Combine(d, name); if (File.Exists(p)) return Path.GetFullPath(p); } catch { }
+        return null;
+    }
+#else
+    const string Exe = ".exe";
     /// <summary>
     /// Search order: app folder ffmpeg\ → %LOCALAPPDATA%\Creaps\ffmpeg\ (shared download folder of Capture, Cutline
     /// and Alchemy) → PATH. Null if not found.
@@ -29,9 +47,10 @@ static class Ff
         }
         return null;
     }
+#endif
 
-    public static string Ffmpeg => _ffmpeg ??= Find("ffmpeg.exe") ?? "ffmpeg.exe";
-    public static string Ffprobe => _ffprobe ??= Find("ffprobe.exe") ?? "ffprobe.exe";
+    public static string Ffmpeg => _ffmpeg ??= Find("ffmpeg" + Exe) ?? "ffmpeg" + Exe;
+    public static string Ffprobe => _ffprobe ??= Find("ffprobe" + Exe) ?? "ffprobe" + Exe;
 
     /// <summary>Do ffmpeg and ffprobe actually exist?</summary>
     public static bool Available => !TestMissing && File.Exists(Ffmpeg) && File.Exists(Ffprobe);
@@ -46,7 +65,23 @@ static class Ff
     /// <summary>Search again after a download.</summary>
     public static void Reset() { _ffmpeg = null; _ffprobe = null; }
 
+#if MAC
+    /// <summary>A path as one command-line argument. Mac file names may contain quotes and backslashes: escaped the way .NET splits arguments.</summary>
+    public static string Q(string path)
+    {
+        var sb = new StringBuilder("\"");
+        int slashes = 0;
+        foreach (char c in path)
+        {
+            if (c == '\\') { slashes++; continue; }
+            sb.Append('\\', c == '"' ? slashes * 2 + 1 : slashes).Append(c);
+            slashes = 0;
+        }
+        return sb.Append('\\', slashes * 2).Append('"').ToString();
+    }
+#else
     public static string Q(string path) => "\"" + path + "\"";
+#endif
 
     /// <summary>Color tags of an HDR10 video stream.</summary>
     public const string Hdr10Tags = "-color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -color_range tv";
@@ -134,7 +169,11 @@ static class Ff
     public static string DetectEncoder(int timeoutMs = 8000)
     {
         if (!Available) return null;
+#if MAC
+        foreach (var (name, codec) in new[] { ("vt", "h264_videotoolbox") })
+#else
         foreach (var (name, codec) in new[] { ("nvenc", "h264_nvenc"), ("amf", "h264_amf"), ("qsv", "h264_qsv") })
+#endif
         {
             try
             {

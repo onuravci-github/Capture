@@ -89,7 +89,7 @@ public partial class App : Application
         Loc.Init(S.Language);
         S.FillDefaults();
         if (S.FirstRun && AppPaths.Override == null) ApplyFirstRunDefaults();
-        RecordingSession.CleanupOldTakes();
+        TakeFiles.CleanupOldTakes();
 
         tray = new Tray();
         tray.LeftClick += () => { if (Session != null) _ = StopRecording(); else ShowMain(); };
@@ -593,7 +593,7 @@ public partial class App : Application
         tray?.Dispose(); tray = null;
         // Every window is closed now: remove this session's temporary recording parts (a review window deletes its own
         // in the background, which may not finish before the process ends)
-        if (ownsInstance && Session == null) RecordingSession.DeleteAllTakes();
+        if (ownsInstance && Session == null) TakeFiles.DeleteAllTakes();
         base.OnExit(e);
     }
 }

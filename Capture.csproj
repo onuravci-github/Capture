@@ -38,9 +38,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="App\**;Dist\**;deps\**;Installer\**;docs\**" />
-    <None Remove="App\**;Dist\**;deps\**;Tests\**" />
-    <Page Remove="App\**;Dist\**;deps\**;Tests\**" />
+    <Compile Remove="App\**;Dist\**;deps\**;Installer\**;docs\**;Mac\**" />
+    <None Remove="App\**;Dist\**;deps\**;Tests\**;Mac\**" />
+    <Page Remove="App\**;Dist\**;deps\**;Tests\**;Mac\**" />
   </ItemGroup>
 
   <ItemGroup>

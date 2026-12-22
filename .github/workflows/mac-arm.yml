@@ -1,0 +1,69 @@
+# The same tests on an Apple Silicon Mac. GitHub often has none free and then cancels this after 15 minutes without starting it:
+# that says nothing about the app, which is why it is not part of mac.yml.
+name: Mac (Apple Silicon)
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ os: macos-26, arch: arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Pack for this Mac (compiles the recording engine, fetches ffmpeg)
+        run: |
+          bash Mac/package.sh "$RUNNER_TEMP/out" ${{ matrix.arch }}
+          mkdir -p ~/Applications && ditto -x -k "$RUNNER_TEMP"/out/Capture-*-${{ matrix.arch }}.zip ~/Applications
+          echo "$HOME/Applications/Capture.app/Contents/Helpers" >> "$GITHUB_PATH"
+          dotnet build Mac/Capture.Mac.csproj -c Release -p:SelfTest=true -o test-app -nologo
+      - name: Recording engine with generated pictures and sound
+        run: |
+          capture-helper --selftest "$RUNNER_TEMP/helper"
+          CREAPS_DATA_DIR="$RUNNER_TEMP/d0" ./test-app/Capture --checkhelper="$RUNNER_TEMP/helper"
+      - name: Engine tests
+        if: always()
+        run: CREAPS_DATA_DIR="$RUNNER_TEMP/d1" ./test-app/Capture --enginetest="$RUNNER_TEMP/engine"
+      - name: Every screen, both languages
+        if: always()
+        run: |
+          CREAPS_DATA_DIR="$RUNNER_TEMP/d2" ./test-app/Capture --shots="$RUNNER_TEMP/shots/en" --lang=en
+          CREAPS_DATA_DIR="$RUNNER_TEMP/d3" ./test-app/Capture --shots="$RUNNER_TEMP/shots/tr" --lang=tr
+      # GitHub's empty virtual Mac may or may not allow screen recording: this step only shows what happens, it can't fail the job
+      - name: The real engine on this virtual Mac
+        if: always()
+        continue-on-error: true
+        run: |
+          r="$RUNNER_TEMP/real"; mkdir -p "$r"
+          { echo '{"id":1,"cmd":"permissions"}'; echo '{"id":2,"cmd":"mics"}'; echo '{"id":3,"cmd":"windows","pid":0}'; echo "{\"id\":4,\"cmd\":\"shot\",\"dir\":\"$r\",\"pid\":0}"
+            echo "{\"id\":5,\"cmd\":\"start\",\"source\":\"display\",\"displays\":[],\"fps\":30,\"kbps\":8000,\"cursor\":true,\"sys\":true,\"mic\":false,\"dir\":\"$r\",\"pid\":0}"; sleep 12
+            echo '{"id":6,"cmd":"stop"}'; sleep 8; } | capture-helper | tee "$r/answers.txt"
+          rm -f "$r"/*.bgra
+          for f in "$r"/video.mov "$r"/sys.caf; do [ -f "$f" ] && ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate,sample_rate:format=duration "$f"; done
+      - name: The packed app opens and stays open
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/x"
+          open ~/Applications/Capture.app && sleep 20
+          pgrep -fl Capture.app/Contents/MacOS/Capture
+          screencapture -x "$RUNNER_TEMP/x/desktop.png" || true
+          cat ~/Library/Application\ Support/Creaps/Capture/log.txt || true
+          ps -o rss=,command= -p "$(pgrep -f Capture.app/Contents/MacOS/Capture | head -1)"
+          ! grep -E "Error:|\*\*\*" ~/Library/Application\ Support/Creaps/Capture/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/helper
+            ${{ runner.temp }}/real
+            ${{ runner.temp }}/x

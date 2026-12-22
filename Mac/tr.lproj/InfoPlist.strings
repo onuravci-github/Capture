@@ -1,0 +1,3 @@
+/* The permission questions of macOS in Turkish. The English texts are in Info.plist. */
+NSMicrophoneUsageDescription = "Mikrofon açıksa Capture ekranla birlikte sesini de kaydeder. Kayıtlar bu Mac'te kalır.";
+NSScreenCaptureUsageDescription = "Capture, sen başlattığında ekranı kaydeder ve ekran görüntüsü alır. Kayıtlar bu Mac'te kalır.";

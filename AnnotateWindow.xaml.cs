@@ -278,12 +278,6 @@ public partial class AnnotateWindow : Window
     Rect ToDip(Rect px) => new(px.X / dpi, px.Y / dpi, px.Width / dpi, px.Height / dpi);
 
     Point Center => new(sel.X + sel.Width / 2, sel.Y + sel.Height / 2);
-    static Point Rot(Point p, Point c, double deg)
-    {
-        double r = deg * Math.PI / 180, cs = Math.Cos(r), sn = Math.Sin(r);
-        double x = p.X - c.X, y = p.Y - c.Y;
-        return new Point(c.X + x * cs - y * sn, c.Y + x * sn + y * cs);
-    }
     /// <summary>Screen point → unrotated selection coordinate.</summary>
     Point ToLocal(Point p) => angle == 0 ? p : Rot(p, Center, -angle);
     Point ToWorld(Point p) => angle == 0 ? p : Rot(p, Center, angle);
@@ -310,99 +304,6 @@ public partial class AnnotateWindow : Window
         return sg;
     }
 
-    /// <summary>
-    /// A freehand outline made clean: where the end of the stroke crosses its beginning, the shape is closed there and the
-    /// lead-in and the overshoot are dropped (a circle drawn "a bit past the start" has no tail inside). Hand jitter is
-    /// removed and the corners are rounded slightly, so the edge looks drawn on purpose.
-    /// </summary>
-    internal static List<Point> CleanLasso(List<Point> pts, double px)
-    {
-        if (pts.Count < 4) return pts;
-        var p = pts;
-        // 1) close at the last crossing of the end with the beginning
-        int n = p.Count;
-        bool cut = false;
-        for (int j = n - 2; j >= n / 2 && !cut; j--)
-            for (int i = 0; i < Math.Min(j - 1, n / 2); i++)
-                if (Cross(p[i], p[i + 1], p[j], p[j + 1], out var x))
-                {
-                    var q = new List<Point> { x };
-                    q.AddRange(p.GetRange(i + 1, j - i));
-                    if (q.Count >= 3) { p = q; cut = true; }
-                    break;
-                }
-        // 1b) no crossing but the end passes close to the beginning (a near miss, or a lead-in that started inside):
-        //     close between the two closest points, so the closing line doesn't cut a notch into the shape
-        if (!cut && n >= 16)
-        {
-            var b = BoundsOf(p);
-            double best = Math.Max(24 * px, 0.08 * Math.Sqrt(b.Width * b.Width + b.Height * b.Height));
-            int bi = -1, bj = -1;
-            for (int i = 0; i < n / 4; i++)
-                for (int j = n - 1; j >= n * 3 / 4; j--)
-                {
-                    double d = (p[i] - p[j]).Length;
-                    if (d < best) { best = d; bi = i; bj = j; }
-                }
-            if (bi >= 0 && bj - bi >= 3) p = p.GetRange(bi, bj - bi + 1);
-        }
-        // 2) less jitter (Ramer-Douglas-Peucker), 3) slightly rounded corners (Chaikin, closed)
-        p = Simplify(p, 0.7 * px);
-        if (p.Count < 3) return pts;
-        for (int k = 0; k < 2; k++)
-        {
-            var r = new List<Point>(p.Count * 2);
-            for (int i = 0; i < p.Count; i++)
-            {
-                Point a = p[i], b = p[(i + 1) % p.Count];
-                r.Add(new Point(a.X * 0.75 + b.X * 0.25, a.Y * 0.75 + b.Y * 0.25));
-                r.Add(new Point(a.X * 0.25 + b.X * 0.75, a.Y * 0.25 + b.Y * 0.75));
-            }
-            p = r;
-        }
-        return p;
-    }
-
-    static bool Cross(Point a, Point b, Point c, Point d, out Point x)
-    {
-        x = default;
-        double rx = b.X - a.X, ry = b.Y - a.Y, sx = d.X - c.X, sy = d.Y - c.Y;
-        double den = rx * sy - ry * sx;
-        if (Math.Abs(den) < 1e-9) return false;
-        double t = ((c.X - a.X) * sy - (c.Y - a.Y) * sx) / den, u = ((c.X - a.X) * ry - (c.Y - a.Y) * rx) / den;
-        if (t < 0 || t > 1 || u < 0 || u > 1) return false;
-        x = new Point(a.X + t * rx, a.Y + t * ry);
-        return true;
-    }
-
-    static List<Point> Simplify(List<Point> pts, double eps)
-    {
-        var keep = new bool[pts.Count]; keep[0] = keep[^1] = true;
-        var stack = new Stack<(int, int)>(); stack.Push((0, pts.Count - 1));
-        while (stack.Count > 0)
-        {
-            var (a, b) = stack.Pop();
-            double best = 0; int idx = -1;
-            for (int i = a + 1; i < b; i++)
-            {
-                double dd = SegDist(pts[i], pts[a], pts[b]);
-                if (dd > best) { best = dd; idx = i; }
-            }
-            if (idx >= 0 && best > eps) { keep[idx] = true; stack.Push((a, idx)); stack.Push((idx, b)); }
-        }
-        var r = new List<Point>();
-        for (int i = 0; i < pts.Count; i++) if (keep[i]) r.Add(pts[i]);
-        return r;
-    }
-
-    static double SegDist(Point p, Point a, Point b)
-    {
-        var ab = b - a; double l2 = ab.LengthSquared;
-        if (l2 < 1e-9) return (p - a).Length;
-        double t = Math.Clamp(((p - a) * ab) / l2, 0, 1);
-        return (p - (a + t * ab)).Length;
-    }
-
     /// <summary>The freeform outline as a closed shape (nonzero fill: a loop that crosses itself stays filled).</summary>
     static Geometry LassoGeometry(List<Point> pts, double dx, double dy)
     {
@@ -412,11 +313,6 @@ public partial class AnnotateWindow : Window
         return g;
     }
 
-    static Rect BoundsOf(List<Point> pts)
-    {
-        double l = pts.Min(q => q.X), t = pts.Min(q => q.Y), r = pts.Max(q => q.X), b = pts.Max(q => q.Y);
-        return new Rect(new Point(l, t), new Point(r, b));
-    }
     Point[] Corners() => new[] { sel.TopLeft, sel.TopRight, sel.BottomRight, sel.BottomLeft }.Select(ToWorld).ToArray();
     Rect WorldBounds()
     {
@@ -906,13 +802,6 @@ public partial class AnnotateWindow : Window
                 Place(cur, r);
                 break;
         }
-    }
-
-    static Point Snap45(Point a, Point b)
-    {
-        var v = b - a;
-        double ang = Math.Round(Math.Atan2(v.Y, v.X) / (Math.PI / 4)) * (Math.PI / 4), len = v.Length;
-        return new Point(a.X + Math.Cos(ang) * len, a.Y + Math.Sin(ang) * len);
     }
 
     static Geometry ArrowGeometry(Point a, Point b, double t)

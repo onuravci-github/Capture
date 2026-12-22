@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>Creaps.Capture</string>
+  <key>CFBundleName</key><string>Capture</string>
+  <key>CFBundleDisplayName</key><string>Capture</string>
+  <key>CFBundleExecutable</key><string>Capture</string>
+  <key>CFBundleIconFile</key><string>Capture</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>tr</string></array>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Onur AVCI</string>
+  <key>NSMicrophoneUsageDescription</key><string>Capture records your voice together with the screen when the microphone is switched on. Recordings stay on this Mac.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Capture records the screen and takes screenshots when you start it. Recordings stay on this Mac.</string>
+</dict></plist>

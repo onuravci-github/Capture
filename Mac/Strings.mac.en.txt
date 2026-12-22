@@ -1,0 +1,58 @@
+# Capture for Mac: English strings. They replace or add to ../Localization/Strings.en.txt.
+
+# ---------- Mac words instead of the Windows ones ----------
+main.hideTip=Hide to the menu bar
+main.hkNeedMod=A shortcut needs ⌃ or ⌘ (except F keys): ⌥ and ⇧ alone type characters.
+main.autoStart=Start in the menu bar when I log in
+main.trayNote=Closing this window keeps Capture running in the menu bar.
+main.windowHint=If you start with the shortcut, the window in front is recorded.
+tray.recordingTip=Recording · {0}
+review.saved=Saved: {0}  ·  {1:0.0} MB  ·  {2:0} Mbps  ·  {3:0.0} s. Click to show in Finder
+review.qHighTip=Re-encodes (on the Mac's media engine if possible). 1440p60 ≈ 35 Mbps
+review.encodingGpu=Encoding (media engine)
+toast.showFolder=Show in Finder
+region.hint=Drag to draw the area to record  ·  move it or resize from the corners  ·  Return or double-click: confirm  ·  Esc: cancel
+annot.hint=Drag to select an area, then draw on it  ·  drag the edge to move, the top circle to rotate  ·  ⌘C: copy  ·  ⌘S: save  ·  Esc: close
+annot.hintFree=Draw around what you want to capture, then draw on it  ·  drag the outline to move it  ·  ⌘C: copy  ·  ⌘S: save  ·  Esc: close
+annot.copyTip=Copy and close (⌘C / Return)
+annot.saveTip=Save and close (⌘S); also copies to the clipboard
+annot.saveAsTip=Save as… (⇧⌘S)
+annot.undoTip=Undo (⌘Z)
+annot.redoTip=Redo (⇧⌘Z)
+annot.deleteTip=Delete the selected drawing (⌫) / clear all
+annot.toolSelect=Select and move a drawing (V); ⌫ deletes
+annot.toolText=Text (T); Return: finish, ⇧Return: new line
+err.noFfmpeg=A part of Capture (ffmpeg) is missing. Download Capture again and put it into the Applications folder.
+
+# ---------- only on the Mac ----------
+mac.tray.stop=Stop recording
+mac.encoder=Encoder for saving
+mac.encAuto=Media engine (fast)
+mac.encTip=Used when a recording is re-encoded on saving. Recording itself always uses the Mac's media engine.
+mac.access.open=Open System Settings
+mac.access.screenTitle=Capture may not record the screen yet
+mac.access.screenText=macOS asks for your permission for recordings, screenshots and the Mac's sound. In System Settings → Privacy & Security → Screen & System Audio Recording, turn on Capture, then try again. If it is on already, turn it off and on once.
+mac.access.lostTitle=After the update macOS wants your permission again
+mac.access.lostText=The switch in System Settings still belongs to the old version. “Ask again” removes that entry and macOS asks once more. If it doesn't: open System Settings → Privacy & Security → Screen & System Audio Recording, select Capture, remove it with −, then add it again with +.
+mac.access.renew=Ask again
+mac.access.micText=The microphone is off for Capture, so recordings have no voice. Turn it on in System Settings → Privacy & Security → Microphone.
+mac.err.noScreenPermission=Capture has no permission to record the screen. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording.
+mac.err.noMicPermission=no permission. Turn on Capture in System Settings → Privacy & Security → Microphone.
+mac.err.noMic=no microphone found.
+mac.err.mix=The sound could not be joined to the recording (is the disk full?). The original sound files are in your recordings folder: {0}
+mac.err.noHelper=A part of Capture (the recording engine) is missing. Download Capture again and put it into the Applications folder.
+mac.ended.title=The recording was ended
+mac.ended.text=macOS stopped it: “Stop Sharing” was clicked or a display was disconnected. What was recorded until then is open for saving.
+mac.ended.crash=The recording engine stopped unexpectedly. What it had written until then is open for saving; the last seconds may be missing.
+mac.ended.disk=The video could not be written any more (is the disk full?). What was recorded until then is open for saving.
+mac.quit.recTitle=Quit while recording?
+mac.quit.recText=The recording that is running will be deleted.
+mac.quit.recOk=Delete and quit
+mac.update.notInstalled=Updates work when Capture is in the Applications folder.
+mac.update.text=Capture closes for a moment and opens again. macOS may ask for the permissions once more.
+mac.update.loading=Downloading Capture {0}
+mac.update.busy=Finish or close your recording first, then check for updates in Settings.
+mac.update.failed=The new version could not be downloaded or put in place. Your version is unchanged. Try again later, or download it from the releases page.
+mac.update.noRights=Only an administrator can replace Capture on this Mac. “Update” opens the download page.
+mac.feedback.subject=Capture {0} for Mac · Feedback
+mac.feedback.body=Hi Creaps,\n\nI'm writing about Capture.\n\nType:  [ Idea  /  Bug  /  Question  /  Other ]\n\nWhat happened, or what I'd like:\n\n\n\n(If it's a bug) how to make it happen again:\n1. \n2. \n3. \n\n──────────────────────\nApp:       Capture {0}\nmacOS:     {1} ({2})\nLanguage:  English\n──────────────────────\n\nThanks!\n

@@ -1,0 +1,58 @@
+# Capture for Mac: Türkçe metinler. ../Localization/Strings.tr.txt dosyasındakilerin yerine geçer ya da onlara eklenir.
+
+# ---------- Windows sözcüklerinin yerine Mac'inkiler ----------
+main.hideTip=Menü çubuğuna gizle
+main.hkNeedMod=Kısayolda ⌃ ya da ⌘ olmalı (F tuşları hariç): ⌥ ve ⇧ tek başına karakter yazar.
+main.autoStart=Oturum açınca menü çubuğunda başlat
+main.trayNote=Pencereyi kapatınca menü çubuğunda çalışmaya devam eder.
+main.windowHint=Kısayolla başlatırsan o an öndeki pencere kaydedilir.
+tray.recordingTip=Kaydediliyor · {0}
+review.saved=Kaydedildi: {0}  ·  {1:0.0} MB  ·  {2:0} Mbps  ·  {3:0.0} sn. Finder'da göstermek için tıkla
+review.qHighTip=Yeniden kodlar (mümkünse Mac'in medya motoruyla). 1440p60 ≈ 35 Mbps
+review.encodingGpu=Kodlanıyor (medya motoru)
+toast.showFolder=Finder'da göster
+region.hint=Kaydedilecek alanı sürükleyerek çiz  ·  taşı / köşelerden boyutlandır  ·  Return ya da çift tık: onayla  ·  Esc: iptal
+annot.hint=Alanı sürükleyerek seç, sonra doğrudan çiz  ·  kenarından tutup taşı, üstteki daireyle döndür  ·  ⌘C: kopyala  ·  ⌘S: kaydet  ·  Esc: kapat
+annot.hintFree=Almak istediğin yeri serbestçe çevrele, sonra doğrudan çiz  ·  çizgiden tutup taşı  ·  ⌘C: kopyala  ·  ⌘S: kaydet  ·  Esc: kapat
+annot.copyTip=Kopyala ve kapat (⌘C / Return)
+annot.saveTip=Kaydet ve kapat (⌘S); panoya da kopyalar
+annot.saveAsTip=Farklı kaydet… (⇧⌘S)
+annot.undoTip=Geri al (⌘Z)
+annot.redoTip=Yinele (⇧⌘Z)
+annot.deleteTip=Seçili çizimi sil (⌫) / hepsini temizle
+annot.toolSelect=Çizimi seç ve taşı (V); ⌫ ile sil
+annot.toolText=Yazı (T); Return: bitir, ⇧Return: yeni satır
+err.noFfmpeg=Capture'ın bir parçası (ffmpeg) eksik. Capture'ı yeniden indirip Uygulamalar klasörüne koy.
+
+# ---------- yalnız Mac'te ----------
+mac.tray.stop=Kaydı durdur
+mac.encoder=Kaydederken kodlayıcı
+mac.encAuto=Medya motoru (hızlı)
+mac.encTip=Kaydederken yeniden kodlama gerekirse kullanılır. Kaydın kendisi her zaman Mac'in medya motoruyla yapılır.
+mac.access.open=Sistem Ayarları'nı aç
+mac.access.screenTitle=Capture henüz ekranı kaydedemiyor
+mac.access.screenText=macOS; kayıt, ekran görüntüsü ve Mac'in sesi için senden izin ister. Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı bölümünde Capture'ı aç, sonra yeniden dene. Zaten açıksa bir kez kapatıp aç.
+mac.access.lostTitle=Güncellemeden sonra macOS yeniden izin istiyor
+mac.access.lostText=Sistem Ayarları'ndaki anahtar hâlâ eski sürüme ait. "Yeniden sor" o kaydı siler ve macOS bir kez daha sorar. Sormazsa: Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı bölümünde Capture'ı seç, − ile kaldır, sonra + ile yeniden ekle.
+mac.access.renew=Yeniden sor
+mac.access.micText=Mikrofon Capture için kapalı, bu yüzden kayıtlarda sesin olmaz. Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden aç.
+mac.err.noScreenPermission=Capture'ın ekranı kaydetme izni yok. Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı bölümünden aç.
+mac.err.noMicPermission=izin yok. Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünde Capture'ı aç.
+mac.err.noMic=mikrofon bulunamadı.
+mac.err.mix=Ses kayda eklenemedi (disk dolu olabilir). Özgün ses dosyaları kayıt klasöründe: {0}
+mac.err.noHelper=Capture'ın bir parçası (kayıt motoru) eksik. Capture'ı yeniden indirip Uygulamalar klasörüne koy.
+mac.ended.title=Kayıt sona erdi
+mac.ended.text=Kaydı macOS durdurdu: "Paylaşımı Durdur"a basıldı ya da bir ekran çıkarıldı. O ana kadar kaydedilen bölüm kaydetmen için açıldı.
+mac.ended.crash=Kayıt motoru beklenmedik biçimde durdu. O ana kadar yazdığı bölüm kaydetmen için açıldı; son saniyeler eksik olabilir.
+mac.ended.disk=Video artık yazılamadı (disk dolu olabilir). O ana kadar kaydedilen bölüm kaydetmen için açıldı.
+mac.quit.recTitle=Kayıt sürerken çıkılsın mı?
+mac.quit.recText=Süren kayıt silinecek.
+mac.quit.recOk=Sil ve çık
+mac.update.notInstalled=Güncellemeler, Capture Uygulamalar klasöründeyken çalışır.
+mac.update.text=Capture kısa süre kapanıp yeniden açılacak. macOS izinleri bir kez daha isteyebilir.
+mac.update.loading=Capture {0} indiriliyor
+mac.update.busy=Önce kaydını bitir ya da kapat, sonra Ayarlar'dan güncellemeleri denetle.
+mac.update.failed=Yeni sürüm indirilemedi ya da yerine konamadı. Kullandığın sürüm değişmedi. Daha sonra yeniden dene ya da yayın sayfasından indir.
+mac.update.noRights=Bu Mac'te Capture'ı yalnız bir yönetici değiştirebilir. "Güncelle" indirme sayfasını açar.
+mac.feedback.subject=Capture {0} (Mac) · Geri bildirim
+mac.feedback.body=Merhaba Creaps,\n\nCapture hakkında yazıyorum.\n\nKonu:  [ Öneri  /  Hata  /  Soru  /  Diğer ]\n\nNe oldu ya da ne istiyorum:\n\n\n\n(Hataysa) nasıl tekrar oluyor:\n1. \n2. \n3. \n\n──────────────────────\nUygulama:  Capture {0}\nmacOS:     {1} ({2})\nDil:       Türkçe\n──────────────────────\n\nTeşekkürler!\n

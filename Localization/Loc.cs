@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+#if !MAC
 using System.Windows.Markup;
+#endif
 
 namespace Capture;
 
@@ -34,10 +36,19 @@ public static class Loc
     static Dictionary<string, string> Load(string lang)
     {
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        ReadInto(d, $"Strings.{lang}.txt");
+#if MAC
+        ReadInto(d, $"Strings.mac.{lang}.txt");   // Finder, menu bar, ⌘… instead of the Windows words
+#endif
+        return d;
+    }
+
+    static void ReadInto(Dictionary<string, string> d, string resource)
+    {
         try
         {
-            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"Strings.{lang}.txt");
-            if (s == null) return d;
+            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource);
+            if (s == null) return;
             using var r = new StreamReader(s, System.Text.Encoding.UTF8);
             string line;
             while ((line = r.ReadLine()) != null)
@@ -49,7 +60,6 @@ public static class Loc
             }
         }
         catch (Exception e) { Log.Write("language file: " + e.Message); }
-        return d;
     }
 
     /// <summary>Keys requested in this session but missing from the files (test check).</summary>
@@ -87,6 +97,7 @@ public static class Loc
     public static IReadOnlyCollection<string> Keys(string lang) => Load(lang).Keys;
 }
 
+#if !MAC
 /// <summary>XAML: {l:T key}  (xmlns:l="clr-namespace:Capture")</summary>
 [MarkupExtensionReturnType(typeof(string))]
 public sealed class TExtension : MarkupExtension
@@ -96,3 +107,4 @@ public sealed class TExtension : MarkupExtension
     [ConstructorArgument("key")] public string Key { get; set; }
     public override object ProvideValue(IServiceProvider sp) => Loc.T(Key);
 }
+#endif

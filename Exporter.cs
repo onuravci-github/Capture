@@ -12,7 +12,7 @@ public class ExportOptions
     public double Start, End;
     public double FramePos;           // PNG: time of the frame to save
     public bool GpuDecode = true;
-    public string Encoder = "x264";     // with nvenc, export also runs on the graphics card at high quality
+    public string Encoder = "x264";     // with nvenc (Windows) or vt (Mac, VideoToolbox) export also runs on the graphics chip
 }
 
 /// <summary>Trimming + format conversion (ffmpeg).</summary>
@@ -40,7 +40,13 @@ public static class Exporter
     public static string UniquePath(string dir, string name, string ext)
     {
         Directory.CreateDirectory(dir);
+#if MAC
+        // a Mac allows almost everything, but ':' shows as '/' in Finder, a leading dot hides the file and other systems refuse the rest
+        foreach (var c in "/\\:*?\"<>|\0\n\r") name = name.Replace(c, '_');
+        name = name.TrimStart('.');
+#else
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+#endif
         var p = Path.Combine(dir, name + ext);
         for (int i = 2; File.Exists(p); i++) p = Path.Combine(dir, $"{name} ({i}){ext}");
         return p;
@@ -154,6 +160,12 @@ public static class Exporter
                         a.Add($"-c:v h264_nvenc -preset p4 -rc vbr {rate} -spatial-aq 1 -profile:v high -pix_fmt yuv420p");
                     }
                 }
+                else if (o.Encoder == "vt")
+                {
+                    // Mac: Apple's media engine (VideoToolbox)
+                    if (scale != null) a.Add($"-vf \"{scale}\"");
+                    a.Add($"-c:v h264_videotoolbox -allow_sw 1 -b:v {Ff.F(mbps)}M -profile:v high -g {(int)Math.Max(1, t.Fps) * 2} -pix_fmt yuv420p");
+                }
                 else
                 {
                     if (scale != null) a.Add($"-vf \"{scale}\"");
@@ -241,6 +253,12 @@ public static class Exporter
             // If GPU decoding failed, decode on the CPU and still encode with NVENC
             Log.Write("GPU decoding failed, decoding on the CPU: " + err);
             o.GpuDecode = false;
+            (code, err) = await Ff.RunAsync(BuildArgs(t, o, outPath), sec => progress?.Invoke(Math.Clamp(sec / len, 0, 1)), ct);
+        }
+        if (code != 0 && o.Encoder == "vt" && f.IsVideo && o.Quality != "copy")
+        {
+            Log.Write("VideoToolbox failed, encoding on the processor: " + err);
+            o.Encoder = "x264";
             (code, err) = await Ff.RunAsync(BuildArgs(t, o, outPath), sec => progress?.Invoke(Math.Clamp(sec / len, 0, 1)), ct);
         }
         if (code != 0)

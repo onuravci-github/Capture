@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text.Json;
+#if !MAC
 using System.Windows.Input;
+#endif
 
 namespace Capture;
 
@@ -18,12 +20,27 @@ public class Settings
     public bool SysAudio { get; set; } = true;
     public string SysDevice { get; set; } = "";
 
+#if MAC
+    // Option+letter types characters on a Mac, so the shortcuts use Control+Option ("Ctrl+Alt" here, shown as ⌃⌥)
+    public string HotkeyToggle { get; set; } = "Ctrl+Alt+X";
+    public string HotkeyShot { get; set; } = "Ctrl+Alt+C";   // ⌃⌥S belongs to Tidy
+    /// <summary>macOS has shown its own question about screen recording (it does so only once).</summary>
+    public bool ScreenAsked { get; set; }
+    /// <summary>"Start at login" was switched on once by itself, or the user has decided.</summary>
+    public bool LoginDefaultDone { get; set; }
+    /// <summary>The version that ran last, and whether it was allowed to record the screen: an update makes macOS forget that.</summary>
+    public string LastVersion { get; set; } = "";
+    public bool HadScreenAccess { get; set; }
+    /// <summary>The version being installed; still set and still newer at the next start = it didn't work.</summary>
+    public string Updating { get; set; } = "";
+#else
     public string HotkeyToggle { get; set; } = "Alt+X";
+    public string HotkeyShot { get; set; } = "Alt+A";
+#endif
     /// <summary>1 = the start/stop default moved from Ctrl+Alt+R to Alt+X (kept untouched if the user picked another key).</summary>
     public int HotkeyDefaults { get; set; } = 1;
     public string HotkeyAudio { get; set; } = "Ctrl+Alt+A";
     public string HotkeyShow { get; set; } = "Ctrl+Alt+K";
-    public string HotkeyShot { get; set; } = "Alt+A";
 
     public bool ShowIndicator { get; set; } = true;
     public bool CountdownOn { get; set; } = true;   // 3-2-1 before recording
@@ -117,6 +134,7 @@ public class Settings
     }
 }
 
+#if !MAC
 /// <summary>Parsing of shortcuts in the "Ctrl+Alt+R" format.</summary>
 public static class Hotkey
 {
@@ -157,3 +175,4 @@ public static class Hotkey
         return string.Join("+", parts);
     }
 }
+#endif
