@@ -151,6 +151,10 @@
     <Style Selector="ToggleButton:checked:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#342E66"/><Setter Property="BorderBrush" Value="{StaticResource AccentHover}"/><Setter Property="Foreground" Value="White"/></Style>
     <Style Selector="ToggleButton:disabled"><Setter Property="Opacity" Value="0.4"/></Style>
 
+    <!-- starts the recording on the area selector -->
+    <Style Selector="Button.startrec"><Setter Property="Background" Value="{StaticResource Rec}"/><Setter Property="BorderBrush" Value="{StaticResource Rec}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.startrec:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#FF6676"/><Setter Property="BorderBrush" Value="#FF6676"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.startrec:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#E54354"/><Setter Property="BorderBrush" Value="#E54354"/><Setter Property="Foreground" Value="White"/></Style>
     <Style Selector="Button.record"><Setter Property="Background" Value="{StaticResource Rec}"/><Setter Property="BorderBrush" Value="{StaticResource Rec}"/><Setter Property="Foreground" Value="White"/><Setter Property="Height" Value="48"/><Setter Property="CornerRadius" Value="10"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
     <Style Selector="Button.record:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#FF6676"/><Setter Property="BorderBrush" Value="#FF6676"/><Setter Property="Foreground" Value="White"/></Style>
     <Style Selector="Button.record:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#E54354"/><Setter Property="Foreground" Value="White"/></Style>

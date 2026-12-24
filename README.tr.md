@@ -22,6 +22,9 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 - **Ekran görüntüsü:** ekranı dondurur; bir alan (döndürülebilir), serbest bir şekil (dışı saydam) ya da tam ekran
   seçtirip üstüne çizdirir: ok, çizgi, dikdörtgen, elips,
   kalem, vurgulayıcı, yazı, numaralı adımlar ve pikselleştirme. Panoya kopyala ya da PNG/JPEG kaydet.
+  Çizimler hangi araç seçili olursa olsun sürüklenerek taşınır (`Ctrl`, Mac'te `⌘` basılıyken taşıma ile çizme yer değiştirir).
+- **Her seferinde temiz başlangıç:** ekran görüntüsü biçimi, araç, renk, kalınlık, kayıt kaynağı ve alanı standart seçimlere döner.
+  Ayarlar'daki *Son seçimlerimi hatırla* bunları saklar.
 - **HDR ekranlar:** Windows HDR açıkken kayıtlar ve ekran görüntüleri ekranda göründüğü gibi olur: HDR masaüstü kayan
   noktalı olarak yakalanır ve ekran kartında dönüştürülür; Windows'un *SDR içerik parlaklığı* beyaz kabul edilir, çok parlak
   yerler yumuşakça beyaza geçer. İsteğe bağlı *HDR kaydet (HDR10)* (Ayarlar, yalnız HDR ekranda görünür) bunun yerine HDR10
@@ -30,7 +33,7 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
 - **Kendi bildirimi:** ekran görüntüsünden ya da kaydı kaydettikten sonra polaroid görünümlü küçük bir kart, çekilen görüntünün
   küçük resmini *Aç*, *Kopyala*, *Klasörde göster* ve *Cutline'da aç* düğmeleriyle gösterir. Odağı hiç almaz, tam ekran bir
   uygulama ya da oyun açıkken veya Odaklanma Yardımı / Rahatsız Etmeyin açıkken susar, Ayarlar'dan kapatılabilir.
-- **Genel kısayollar** (değiştirilebilir): `Alt+X` başlat/durdur, `Ctrl+Alt+A` yalnız ses, `Ctrl+Alt+K` pencereyi göster,
+- **Genel kısayollar** (değiştirilebilir): `Alt+X` başlat/durdur (alan kaydında önce alanı gösterir, `Enter` ya da `Alt+X` bekler), `Ctrl+Alt+A` yalnız ses, `Ctrl+Alt+K` pencereyi göster,
   `Alt+A` ekran görüntüsü.
 - **English / Türkçe** arayüz: ilk açılışta Windows diline göre seçilir, Ayarlar'dan değiştirilir.
 

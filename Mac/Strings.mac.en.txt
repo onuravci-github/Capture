@@ -20,7 +20,7 @@ annot.saveAsTip=Save as… (⇧⌘S)
 annot.undoTip=Undo (⌘Z)
 annot.redoTip=Redo (⇧⌘Z)
 annot.deleteTip=Delete the selected drawing (⌫) / clear all
-annot.toolSelect=Select and move a drawing (V); ⌫ deletes
+annot.toolSelect=Select and move a drawing (V); ⌫ deletes\nWith the other tools too: drag a drawing by its line. ⌘ switches between moving and drawing.
 annot.toolText=Text (T); Return: finish, ⇧Return: new line
 err.noFfmpeg=A part of Capture (ffmpeg) is missing. Download Capture again and put it into the Applications folder.
 

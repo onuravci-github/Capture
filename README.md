@@ -21,7 +21,10 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 - **Open in Cutline:** sends the recording straight to the Cutline video editor (if Cutline is installed).
 - **Screenshots:** freezes the screen, lets you select an area (rotatable), a freeform shape (transparent outside) or a
   full screen, and draw on it: arrow, line, rectangle, ellipse,
-  pen, highlighter, text, numbered steps and pixelate. Copy to the clipboard or save as PNG/JPEG.
+  pen, highlighter, text, numbered steps and pixelate. Drag a drawing to move it, with any tool (hold `Ctrl`, `⌘` on a Mac, to
+  switch between moving and drawing). Copy to the clipboard or save as PNG/JPEG.
+- **Fresh start every time:** screenshot mode, tool, color, thickness and the recording source and area go back to the standard
+  choices. *Remember my last choices* in Settings keeps them instead.
 - **HDR displays:** with Windows HDR on, recordings and screenshots look the way the screen does: the HDR desktop is
   captured in floating point and converted on the graphics card, mapping Windows' *SDR content brightness* to white and
   rolling bright highlights off softly. Optional *Record HDR (HDR10)* (Settings, shown only on an HDR display) records
@@ -30,7 +33,7 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
 - **Its own notifications:** after a screenshot or a saved recording, a small polaroid-style card shows a thumbnail of the
   shot with *Open*, *Copy*, *Show in folder* and *Open in Cutline*. It never takes focus, stays quiet while a fullscreen app or
   game runs or Focus Assist / Do Not Disturb is on, and can be turned off in Settings.
-- **Global shortcuts** (changeable): `Alt+X` start/stop, `Ctrl+Alt+A` audio only, `Ctrl+Alt+K` show window,
+- **Global shortcuts** (changeable): `Alt+X` start/stop (with an area it first shows the area and waits for `Enter` or `Alt+X`), `Ctrl+Alt+A` audio only, `Ctrl+Alt+K` show window,
   `Alt+A` screenshot.
 - **English / Turkish** interface, chosen from the Windows language on first start and changeable in Settings.
 

@@ -187,6 +187,7 @@
             <CheckBox x:Name="Indicator" Content="{l:T main.indicator}" Margin="0,12,0,0" Checked="Indicator_Changed" Unchecked="Indicator_Changed"/>
             <CheckBox x:Name="NotifyOn" Content="{l:T main.notifications}" Margin="0,12,0,0" Checked="Notify_Changed" Unchecked="Notify_Changed"/>
             <CheckBox x:Name="CountdownOn" Content="{l:T main.countdown}" Margin="0,12,0,0" Checked="Countdown_Changed" Unchecked="Countdown_Changed"/>
+            <CheckBox x:Name="RememberOn" Content="{l:T main.remember}" ToolTip="{l:T main.rememberTip}" Margin="0,12,0,0" Checked="Remember_Changed" Unchecked="Remember_Changed"/>
             <CheckBox x:Name="TopmostOn" Content="{l:T main.topmost}" Margin="0,12,0,0" Checked="Topmost_Changed" Unchecked="Topmost_Changed"/>
             <Grid Margin="0,12,0,0">
               <Grid.ColumnDefinitions>

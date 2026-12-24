@@ -8,7 +8,9 @@ namespace Capture;
 /// <summary>One drawing on a screenshot. Coordinates are picture pixels; Offset is how far it was moved.</summary>
 abstract class Mark
 {
-    public Vector Offset;
+    public virtual Vector Offset { get; set; }
+    /// <summary>arrow, line, rect, ellipse, pen, marker, text, step, pixel: the same names as the tools.</summary>
+    public abstract string Kind { get; }
     /// <summary>Picture pixels per point (2 on a Retina display): the same size looks the same on every display.</summary>
     public double K = 1;
     public Color Color;
@@ -17,11 +19,21 @@ abstract class Mark
 
     protected abstract void Draw(DrawingContext dc);
     protected abstract Rect Box { get; }
-    protected virtual bool HitCore(Point p) => Box.Inflate(6 * K).Contains(p);
+    /// <summary>p on the drawing: its line, for the ones without a line the whole of it. near: beside it is enough.</summary>
+    protected virtual bool HitCore(Point p, Grip grip, bool near) => Box.Inflate(near ? 6 * K : 0).Contains(p);
+    /// <summary>Is p on the edge of r?</summary>
+    protected bool OnEdge(Rect r, Point p) { double d = 6 * K; return r.Inflate(d).Contains(p) && !(r.Width > 2 * d && r.Height > 2 * d && r.Deflate(d).Contains(p)); }
 
     public void Render(DrawingContext dc) { using (dc.PushTransform(Matrix.CreateTranslation(Offset))) Draw(dc); }
     public Rect Bounds => Box.Translate(Offset);
-    public bool Hit(Point p) => HitCore(new Point(p.X - Offset.X, p.Y - Offset.Y));
+    /// <summary>Does a press at p with this tool take hold of the drawing?</summary>
+    public bool Hit(Point p, string tool) => GripOf(Kind, tool) is var g && g != Grip.None && HitCore(new Point(p.X - Offset.X, p.Y - Offset.Y), g, tool == "select");
+    /// <summary>The drawing at p that this tool takes hold of. What a pixelated part hides can't be grabbed through it.</summary>
+    public static Mark Under(IReadOnlyList<Mark> marks, Point p, string tool)
+    {
+        for (int i = marks.Count - 1; i >= 0; i--) { if (marks[i].Hit(p, tool)) return marks[i]; if (marks[i] is PixelMark && marks[i].Bounds.Contains(p)) return null; }
+        return null;
+    }
     /// <summary>Colour, thickness and fill of a selected drawing were changed.</summary>
     public virtual void Restyle(Color c, double size, bool fill) { Color = c; Size = size; Fill = fill; }
 
@@ -37,6 +49,7 @@ abstract class Mark
 sealed class LineMark : Mark
 {
     public Point A, B; public bool Arrow;
+    public override string Kind => Arrow ? "arrow" : "line";
 
     Geometry Shape()
     {
@@ -53,12 +66,13 @@ sealed class LineMark : Mark
 
     protected override void Draw(DrawingContext dc) => dc.DrawGeometry(Arrow ? Ink : null, Pen, Shape());
     protected override Rect Box => Shape().GetRenderBounds(Pen);
-    protected override bool HitCore(Point p) { var g = Shape(); return g.StrokeContains(new Pen(Brushes.Black, Math.Max(10, Size + 8) * K), p) || Arrow && g.FillContains(p); }
+    protected override bool HitCore(Point p, Grip grip, bool near) { var g = Shape(); return g.StrokeContains(new Pen(Brushes.Black, Math.Max(10, Size + 8) * K), p) || Arrow && g.FillContains(p); }
 }
 
 sealed class BoxMark : Mark
 {
     public Rect Area; public bool Ellipse;
+    public override string Kind => Ellipse ? "ellipse" : "rect";
     // like on Windows the line lies inside the dragged rectangle
     Rect Inner => Area.Width > Width && Area.Height > Width ? Area.Deflate(Width / 2) : Area;
 
@@ -68,9 +82,9 @@ sealed class BoxMark : Mark
         if (Ellipse) dc.DrawEllipse(Translucent, Pen, r); else dc.DrawRectangle(Translucent, Pen, r, round, round);
     }
     protected override Rect Box => Area;
-    protected override bool HitCore(Point p)
+    protected override bool HitCore(Point p, Grip grip, bool near)
     {
-        if (Fill) return base.HitCore(p);
+        if (Fill && grip == Grip.Body) return base.HitCore(p, grip, near);
         Geometry g = Ellipse ? new EllipseGeometry(Inner) : new RectangleGeometry(Inner);
         return g.StrokeContains(new Pen(Brushes.Black, Math.Max(10, Size + 8) * K), p);
     }
@@ -80,6 +94,7 @@ sealed class BoxMark : Mark
 sealed class StrokeMark : Mark
 {
     public readonly List<Point> Points = new(); public bool Marker;
+    public override string Kind => Marker ? "marker" : "pen";
     IPen Line => Marker ? new Pen(new SolidColorBrush(Color, 0.4), (Size * 3 + 8) * K, null, PenLineCap.Square, PenLineJoin.Round) : Pen;
 
     Geometry Shape()
@@ -94,12 +109,13 @@ sealed class StrokeMark : Mark
     }
     protected override void Draw(DrawingContext dc) => dc.DrawGeometry(null, Line, Shape());
     protected override Rect Box => Shape().GetRenderBounds(Line);
-    protected override bool HitCore(Point p) => Shape().StrokeContains(new Pen(Brushes.Black, Line.Thickness + 8 * K), p);
+    protected override bool HitCore(Point p, Grip grip, bool near) => Shape().StrokeContains(new Pen(Brushes.Black, Line.Thickness + 8 * K), p);
 }
 
 sealed class TextMark : Mark
 {
     public Point At; public string Value;
+    public override string Kind => "text";
     Thickness Pad => new(4 * K, 2 * K);
     FormattedText Glyphs(Color c) => Text(Value, FontSizeFor(Size) * K, FontWeight.SemiBold, c);
     protected override Rect Box { get { var t = Glyphs(Color); return new Rect(At, new Size(t.WidthIncludingTrailingWhitespace, t.Height)).Inflate(Pad).Translate(new Vector(Pad.Left, Pad.Top)); } }
@@ -126,6 +142,7 @@ sealed class TextMark : Mark
 sealed class StepMark : Mark
 {
     public Point At; public int Number;
+    public override string Kind => "step";
     double D => (22 + Size * 2.4) * K;
     protected override Rect Box => new(At.X - D / 2, At.Y - D / 2, D, D);
     protected override void Draw(DrawingContext dc)
@@ -138,28 +155,48 @@ sealed class StepMark : Mark
     }
 }
 
-/// <summary>Hides what is below with big squares.</summary>
+/// <summary>Hides what is below with big squares. Moved, it hides what is below its new place.</summary>
 sealed class PixelMark : Mark
 {
-    readonly Rect area; readonly Bitmap small;
+    readonly Bitmap picture; readonly PixelRect home; readonly double block;
+    Rect area; Bitmap small;   // the part inside the picture, where it is now (without the offset); null: nothing of it
+    public override string Kind => "pixel";
     public PixelMark(Bitmap picture, Rect r, double size, double k)
     {
         int pw = picture.PixelSize.Width, ph = picture.PixelSize.Height;
         int x = Math.Clamp((int)Math.Floor(r.X), 0, pw - 1), y = Math.Clamp((int)Math.Floor(r.Y), 0, ph - 1);
         int w = Math.Max(1, Math.Min(pw - x, (int)Math.Ceiling(r.Width))), h = Math.Max(1, Math.Min(ph - y, (int)Math.Ceiling(r.Height)));
-        area = new Rect(x, y, w, h);
-        double block = Math.Max(4, size * 2) * k;
-        var px = new PixelSize(Math.Max(1, (int)Math.Round(w / block)), Math.Max(1, (int)Math.Round(h / block)));
+        this.picture = picture; home = new PixelRect(x, y, w, h);
+        block = Math.Max(4, size * 2) * k;
+        Cover();
+    }
+
+    /// <summary>Moves by whole pixels.</summary>
+    public override Vector Offset
+    {
+        get => base.Offset;
+        set { var v = new Vector(Math.Round(value.X), Math.Round(value.Y)); if (v == base.Offset) return; base.Offset = v; Cover(); }
+    }
+
+    void Cover()
+    {
+        var now = home.Translate(new PixelVector((int)Offset.X, (int)Offset.Y)).Intersect(new PixelRect(picture.PixelSize));
+        small?.Dispose(); small = null;
+        area = new Rect(now.X - Offset.X, now.Y - Offset.Y, Math.Max(0, now.Width), Math.Max(0, now.Height));
+        if (now.Width <= 0 || now.Height <= 0) return;
+        var px = new PixelSize(Math.Max(1, (int)Math.Round(now.Width / block)), Math.Max(1, (int)Math.Round(now.Height / block)));
         var rt = new RenderTargetBitmap(px);
         using (var dc = rt.CreateDrawingContext())
         using (dc.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.MediumQuality }))
-            dc.DrawImage(picture, area, new Rect(0, 0, px.Width, px.Height));
+            dc.DrawImage(picture, new Rect(now.X, now.Y, now.Width, now.Height), new Rect(0, 0, px.Width, px.Height));
         small = rt;
     }
     public override void Restyle(Color c, double size, bool fill) { }
     protected override Rect Box => area;
+    protected override bool HitCore(Point p, Grip grip, bool near) => grip == Grip.Line ? OnEdge(area, p) : base.HitCore(p, grip, near);
     protected override void Draw(DrawingContext dc)
     {
+        if (small == null) return;
         using (dc.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.None })) dc.DrawImage(small, area);
     }
 }

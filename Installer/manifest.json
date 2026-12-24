@@ -1,7 +1,7 @@
 {
   "id": "Creaps.Capture",
   "name": "Capture",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "exe": "Capture.exe",
   "description": {
     "en": "Screen recorder and screenshot tool that waits in the tray.",

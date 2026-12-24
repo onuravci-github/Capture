@@ -10,6 +10,7 @@ static class Dialog
 {
     public static bool Show(Window owner, string title, string text, string ok = null, string cancel = null)
     {
+        if (App.Offscreen) { Log.Write($"Dialog: {title} | {text}"); return ok == null; } // self-tests: no window on the user's screen
         var app = Application.Current;
         var w = new Window
         {

@@ -12,6 +12,7 @@ public partial class App : Application
 {
     public static App Me => (App)Current;
     public static bool Offscreen; // in test mode windows are placed off screen
+    public static double TestScale = 1; // and drawn as on a screen with this scaling (1.5 = 150%)
     public Settings S;
     public RecordingSession Session { get; private set; }
     public bool Busy { get; private set; }
@@ -28,6 +29,8 @@ public partial class App : Application
     PillWindow pill;
     RegionFrame frame;
     CountdownWindow countdown;
+    RegionSelector waiting;  // the area of the recording that is about to start, waiting for the user's OK
+    bool picking;            // the area selector covers the screen: shortcuts must not start anything behind it
     DispatcherTimer tick, trimTimer;
     readonly List<ReviewWindow> reviews = new();
     readonly List<AnnotateWindow> annotators = new();
@@ -267,6 +270,7 @@ public partial class App : Application
     async Task Toggle(SourceKind? kind)
     {
         if (countdown != null) { countdown.Cancel(); return; }
+        if (waiting != null && kind == null) { waiting.Confirm(); return; } // the shortcut again: this area is right, start
         if (Busy) return;
         if (Session != null) await StopRecording();
         else await StartRecording(kind, null);
@@ -279,12 +283,13 @@ public partial class App : Application
         var home = Native.MonitorUnderCursor();
         if (main == null)
         {
-            main = new MainWindow { Home = home };
+            main = new MainWindow { Home = home, ShowActivated = !Offscreen };
             main.Closed += (_, _) => { main = null; ScheduleTrim(); };
             main.Show();
         }
         else if (main.Home?.Device != home.Device) { main.Home = home; main.PlaceBottomRight(); }
         if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
+        if (Offscreen) return;
         // Do not stay behind other windows: force focus and bring to the top briefly
         main.Topmost = true;
         Native.ForceForeground(main);
@@ -351,7 +356,7 @@ public partial class App : Application
         {
             case "audio": return new CaptureTarget { Kind = SourceKind.Audio };
             case "all": return new CaptureTarget { Kind = SourceKind.All };
-            case "region": return SavedRegion is { } rr ? RegionTarget(rr) : null; // null: the area must be chosen first
+            case "region": return null; // the area must be confirmed first, also one left from before
             case "window":
                 // Via shortcut: the foreground window; if it is ours, the last chosen window
                 var fg = GetForegroundWindow();
@@ -372,7 +377,7 @@ public partial class App : Application
     /// </summary>
     public async Task TakeScreenshot()
     {
-        if (Busy || Session != null || annotators.Count > 0) return;
+        if (Busy || picking || Session != null || annotators.Count > 0) return;
         ShotToast.CloseAll(); // never capture our own notification
         Busy = true; LastMessage = null;
         try
@@ -446,17 +451,26 @@ public partial class App : Application
         ? new Native.RECT { Left = S.RegionX, Top = S.RegionY, Right = S.RegionX + S.RegionW, Bottom = S.RegionY + S.RegionH }
         : null;
 
-    /// <summary>Opens the area selector and stores the chosen area. The main window is hidden meanwhile.</summary>
-    public async Task<bool> PickRegion()
+    /// <summary>
+    /// Opens the area selector and stores the chosen area. The main window is hidden meanwhile.
+    /// record: the recording starts as soon as the area is confirmed (Start button, Enter or the recording shortcut).
+    /// </summary>
+    public async Task<bool> PickRegion(bool record = false)
     {
-        bool hadMain = main != null && main.IsVisible;
-        if (hadMain) main.Hide();
-        await Task.Delay(150);
-        var r = await RegionSelector.Pick(SavedRegion);
-        if (r is { } v) { S.RegionX = v.Left; S.RegionY = v.Top; S.RegionW = v.W; S.RegionH = v.H; S.Save(); }
-        if (hadMain && main != null) { main.Show(); Native.ForceForeground(main); }
-        StateChanged?.Invoke();
-        return r != null;
+        if (picking) return false;
+        picking = true;
+        try
+        {
+            bool hadMain = main != null && main.IsVisible;
+            if (hadMain) main.Hide();
+            await Task.Delay(150);
+            var r = await RegionSelector.Pick(SavedRegion, record, S.HotkeyToggle, w => { if (record) waiting = w; });
+            if (r is { } v) { S.RegionX = v.Left; S.RegionY = v.Top; S.RegionW = v.W; S.RegionH = v.H; S.Save(); }
+            if (hadMain && main != null && !(record && r != null)) { main.Show(); if (!Offscreen) Native.ForceForeground(main); }
+            StateChanged?.Invoke();
+            return r != null;
+        }
+        finally { waiting = null; picking = false; }
     }
 
     static Native.RECT CountdownArea(CaptureTarget t)
@@ -472,7 +486,7 @@ public partial class App : Application
 
     public async Task StartRecording(SourceKind? forced, CaptureTarget explicitTarget)
     {
-        if (Busy || Session != null) return;
+        if (Busy || picking || Session != null) return;
         Busy = true; LastMessage = null; StateChanged?.Invoke();
         ShotToast.CloseAll(); // keep notifications out of the recording
         RecordingSession sess = null;
@@ -483,9 +497,9 @@ public partial class App : Application
             var target = ResolveTarget(forced, explicitTarget);
             if (target == null)
             {
-                // Area source selected but no area yet: let the user choose one first
-                if (!await PickRegion()) return;
-                target = ResolveTarget(forced, null);
+                // Area: show the one from before (or let the user draw one) and wait for the OK
+                if (!await PickRegion(record: true)) return;
+                target = RegionTarget(SavedRegion.Value);
             }
             // Keep the main window out of the recording and free its memory
             main?.Close();
@@ -498,6 +512,8 @@ public partial class App : Application
             sess = new RecordingSession(S, target);
             await sess.StartAsync();
             Session = sess;
+            // The choice was for this recording; the next one starts from the standard source again
+            if (!S.RememberChoices && forced == null) { S.ForgetSource(); S.Save(); }
             if (!string.IsNullOrEmpty(sess.Warning)) Notify(Loc.T("toast.warnTitle"), sess.Warning.Trim(), true);
             if (S.ShowIndicator)
             {
@@ -509,7 +525,7 @@ public partial class App : Application
                 frame = new RegionFrame(target.Region);
                 frame.Show();
             }
-            tray.SetRecording(true, Loc.T("tray.recording"));
+            tray?.SetRecording(true, Loc.T("tray.recording"));
             tick.Start();
         }
         catch (Exception ex)
@@ -525,7 +541,7 @@ public partial class App : Application
     void OnTick()
     {
         if (Session == null) { tick.Stop(); return; }
-        tray.SetTip(Loc.F("tray.recordingTip", Session.Elapsed.ToString(@"hh\:mm\:ss"), string.IsNullOrEmpty(S.HotkeyToggle) ? "" : " / " + S.HotkeyToggle));
+        tray?.SetTip(Loc.F("tray.recordingTip", Session.Elapsed.ToString(@"hh\:mm\:ss"), string.IsNullOrEmpty(S.HotkeyToggle) ? "" : " / " + S.HotkeyToggle));
         pill?.UpdateTime();
     }
 
@@ -570,7 +586,7 @@ public partial class App : Application
         Session = null;
         pill?.Close(); pill = null;
         frame?.Close(); frame = null;
-        tray.SetRecording(false, IdleTip());
+        tray?.SetRecording(false, IdleTip());
         Busy = false; StateChanged?.Invoke();
         ScheduleTrim();
     }

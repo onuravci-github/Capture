@@ -20,7 +20,7 @@ annot.saveAsTip=Farklı kaydet… (⇧⌘S)
 annot.undoTip=Geri al (⌘Z)
 annot.redoTip=Yinele (⇧⌘Z)
 annot.deleteTip=Seçili çizimi sil (⌫) / hepsini temizle
-annot.toolSelect=Çizimi seç ve taşı (V); ⌫ ile sil
+annot.toolSelect=Çizimi seç ve taşı (V); ⌫ ile sil\nDiğer araçlarla da olur: çizimi çizgisinden tutup sürükle. ⌘, taşıma ile çizme arasında geçiş yapar.
 annot.toolText=Yazı (T); Return: bitir, ⇧Return: yeni satır
 err.noFfmpeg=Capture'ın bir parçası (ffmpeg) eksik. Capture'ı yeniden indirip Uygulamalar klasörüne koy.
 

@@ -15,6 +15,7 @@ namespace Capture;
 /// (arrow, line, rectangle, ellipse, pen, highlighter, text, number, pixelate).
 /// Ways to select (the pill at the top, 1/2/3, F): Area (rectangle), Freeform (lasso: output is the shape's bounding box,
 /// transparent outside the shape) and Full screen (one click takes the screen; Shift: all screens).
+/// Drawings are moved by dragging them, with any tool (see ShotMath.GripOf); Ctrl switches between moving and drawing.
 /// Ctrl+C / Enter: copy and close · Ctrl+S: save (+clipboard) and close · Esc: close.
 /// The drawing canvas uses physical pixels; the output is the exact pixels of the selected area.
 /// </summary>
@@ -72,7 +73,8 @@ public partial class AnnotateWindow : Window
     Point p0;
     FrameworkElement cur;
     FrameworkElement selected;
-    bool dragging;
+    bool dragging, dragMoved;
+    FrameworkElement pendingItem;   // number/text pressed on a drawing: a click adds, a drag moves the drawing
     Point dragStart;
     double dragX0, dragY0;
     readonly Rectangle selBox = new() { Stroke = Brushes.White, StrokeDashArray = new DoubleCollection { 4, 3 }, Visibility = Visibility.Collapsed };
@@ -116,7 +118,7 @@ public partial class AnnotateWindow : Window
         BuildTools();
         BuildSwatches();
         BuildModes();
-        var S = App.Me?.S;
+        var S = Kept;
         if (S != null)
         {
             if (!string.IsNullOrEmpty(S.AnnotTool) && S.AnnotTool != "area" && S.AnnotTool != "select") drawTool = S.AnnotTool;
@@ -130,18 +132,23 @@ public partial class AnnotateWindow : Window
 
         SourceInitialized += (_, _) =>
         {
-            if (App.Offscreen) { Left = -40000; Top = 0; Width = pw; Height = ph; }
+            if (App.Offscreen) { Left = -40000; Top = 0; Width = pw / App.TestScale; Height = ph / App.TestScale; }
             else Native.PlaceWindow(this, virt);
         };
         Loaded += (_, _) =>
         {
-            dpi = App.Offscreen ? 1 : VisualTreeHelper.GetDpi(this).DpiScaleX;
+            dpi = App.Offscreen ? App.TestScale : VisualTreeHelper.GetDpi(this).DpiScaleX;
             Zoom.ScaleX = Zoom.ScaleY = 1 / dpi;
             LayoutSel();
             if (!App.Offscreen) Native.ForceForeground(this);
             Keyboard.Focus(this);
         };
     }
+
+    /// <summary>The settings, if the user wants the last choices remembered; otherwise null: every screenshot starts fresh.</summary>
+    static Settings Kept => App.Me?.S is { RememberChoices: true } s ? s : null;
+    static ModifierKeys Mods => TestMods ?? Keyboard.Modifiers;
+    internal static ModifierKeys? TestMods = null;
 
     bool HasSel => !sel.IsEmpty && sel.Width >= 2 && sel.Height >= 2;
 
@@ -204,13 +211,13 @@ public partial class AnnotateWindow : Window
         }
     }
 
-    /// <summary>How the next selection is made. user: remember it in the settings.</summary>
+    /// <summary>How the next selection is made. user: chosen by the user (kept if the setting is on).</summary>
     public void SetShotMode(string id, bool user)
     {
         shotMode = id;
         if (modeBtns.TryGetValue(id, out var b)) b.IsChecked = true;
         HintText.Text = Loc.T(id switch { "free" => "annot.hintFree", "full" => mons.Count > 1 ? "annot.hintFullMany" : "annot.hintFull", _ => "annot.hint" });
-        if (user && App.Me?.S is { } st && st.ShotMode != id) { st.ShotMode = id; st.Save(); }
+        if (user && Kept is { } st && st.ShotMode != id) { st.ShotMode = id; st.Save(); }
         if (IsLoaded) PlaceHint();
     }
 
@@ -234,7 +241,7 @@ public partial class AnnotateWindow : Window
             b.Checked += (_, _) =>
             {
                 color = c;
-                if (App.Me?.S != null) { App.Me.S.AnnotColor = idx; App.Me.S.Save(); }
+                if (Kept is { } k) { k.AnnotColor = idx; k.Save(); }
                 if (editing != null) { editing.Foreground = Solid(fill ? Contrast(c) : c); if (fill) editing.Background = Solid(c); }
                 ApplyStyleToSelected();
                 if (tool == "area" && HasSel) SelectTool(drawTool); // picking a color means the user wants to draw
@@ -255,14 +262,14 @@ public partial class AnnotateWindow : Window
         UpdateCursor(null);
         ModeBar.Visibility = id == "area" && selMode != SelMode.New ? Visibility.Visible : Visibility.Collapsed;
         if (IsLoaded) PlaceHint();
-        if (App.Me?.S != null && id is not ("area" or "select")) { App.Me.S.AnnotTool = id; App.Me.S.Save(); }
+        if (Kept is { } k && id is not ("area" or "select")) { k.AnnotTool = id; k.Save(); }
     }
 
     void Size_Changed(object s, RoutedPropertyChangedEventArgs<double> e)
     {
         size = Math.Round(e.NewValue);
         if (SizeValue != null) SizeValue.Text = size.ToString("0");
-        if (App.Me?.S != null && IsLoaded) { App.Me.S.AnnotSize = (int)size; App.Me.S.Save(); }
+        if (IsLoaded && Kept is { } k) { k.AnnotSize = (int)size; k.Save(); }
         if (editing != null) editing.FontSize = FontSizeFor(size);
         ApplyStyleToSelected();
     }
@@ -508,7 +515,7 @@ public partial class AnnotateWindow : Window
                 int idx = (int)Math.Round((((h is 0 or 4 ? 45 : h is 2 or 6 ? 135 : h is 1 or 5 ? 90 : 0) + angle) % 180 + 180) % 180 / 45.0) % 4;
                 c = idx switch { 0 => Cursors.SizeWE, 1 => Cursors.SizeNWSE, 2 => Cursors.SizeNS, _ => Cursors.SizeNESW };
             }
-            else if (OnBorder(q) || (tool == "area" && InSel(q))) c = Cursors.SizeAll;
+            else if (OnBorder(q) || (tool == "area" && InSel(q)) || (HasSel && Grab(q) != null)) c = Cursors.SizeAll;
         }
         Ink.Cursor = c;
     }
@@ -544,9 +551,11 @@ public partial class AnnotateWindow : Window
     void BeginSel(SelMode m, Point raw)
     {
         selMode = m; anchor = raw; startSel = sel; startAngle = angle; startLasso = lasso?.ToList();
-        Ink.CaptureMouse();
+        Hold();
         LayoutSel();
     }
+
+    void Hold() { if (!App.Offscreen) Ink.CaptureMouse(); }
 
     void Ink_Down(object s, MouseButtonEventArgs e)
     {
@@ -554,7 +563,11 @@ public partial class AnnotateWindow : Window
         if (editing != null && !editing.IsMouseOver) { CommitText(); if (tool == "text") { e.Handled = true; return; } }
         if (editing != null) return;
         e.Handled = true;
+        Down(raw, e.ClickCount);
+    }
 
+    void Down(Point raw, int clicks = 1)
+    {
         // Handles and the border work with every tool: resize / rotate / move
         int hidx = HandleAt(raw);
         if (hidx == 8) { BeginSel(SelMode.Rotate, raw); return; }
@@ -565,10 +578,10 @@ public partial class AnnotateWindow : Window
         {
             if (InSel(raw))
             {
-                if (e.ClickCount == 2) { CopyAndClose(); return; }
+                if (clicks == 2) { CopyAndClose(); return; }
                 BeginSel(SelMode.Move, raw);
             }
-            else if (shotMode == "full") SelectScreen(raw, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            else if (shotMode == "full") SelectScreen(raw, Mods.HasFlag(ModifierKeys.Shift));
             else
             {
                 angle = 0;
@@ -580,28 +593,19 @@ public partial class AnnotateWindow : Window
             return;
         }
 
-        if (!InSel(raw) && tool != "select") return; // drawing only inside the area
+        var hit = Grab(raw);
+        bool clickAdds = tool is "text" or "step" && InSel(raw);
+        if (hit != null && !clickAdds) { BeginDrag(hit, raw); return; }
+        Select(null); // a colour picked from now on is for the next drawing
+        if (!InSel(raw)) return; // drawing only inside the area
         var p = ClampSel(raw);
 
-        if (tool == "select")
+        if (tool == "select") { BeginSel(SelMode.Move, raw); return; } // drag from an empty spot: move the area
+        if (clickAdds)
         {
-            var hit = HitAnnotation(raw);
-            Select(hit);
-            if (hit != null)
-            {
-                dragging = true; dragStart = raw;
-                var tt = Translate(hit);
-                dragX0 = tt.X; dragY0 = tt.Y;
-                Ink.CaptureMouse();
-            }
-            else if (InSel(raw)) BeginSel(SelMode.Move, raw); // drag from an empty spot: move the area
-            return;
-        }
-        if (tool is "text" or "step")
-        {
-            // Click adds; press and drag moves the area
-            pendingClick = true; anchor = raw; p0 = p;
-            Ink.CaptureMouse();
+            // Click adds; press and drag moves the drawing under the mouse or the area
+            pendingClick = true; pendingItem = hit; anchor = raw; p0 = p;
+            Hold();
             return;
         }
 
@@ -637,17 +641,32 @@ public partial class AnnotateWindow : Window
                 Place(preview, new Rect(p, p));
                 break;
         }
-        if (cur != null) { cur.RenderTransform = new TranslateTransform(); Ink.Children.Add(cur); UpdateShape(p, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); }
-        Ink.CaptureMouse();
+        if (cur != null) { cur.RenderTransform = new TranslateTransform(); Ink.Children.Add(cur); UpdateShape(p, Mods.HasFlag(ModifierKeys.Shift)); }
+        Hold();
     }
 
-    void Ink_Move(object s, MouseEventArgs e)
+    void BeginDrag(FrameworkElement el, Point raw)
     {
-        var raw = e.GetPosition(Ink);
+        Select(el);
+        dragging = true; dragMoved = false; dragStart = raw;
+        var tt = Translate(el);
+        dragX0 = tt.X; dragY0 = tt.Y;
+        Hold();
+    }
+
+    void Ink_Move(object s, MouseEventArgs e) => Moved(e.GetPosition(Ink));
+
+    void Moved(Point raw)
+    {
         if (pendingClick)
         {
             // Held and moved more than 5 pixels: move the area instead of adding
-            if ((raw - anchor).Length > 5 * dpi) { pendingClick = false; BeginSel(SelMode.Move, anchor); }
+            if ((raw - anchor).Length > 5 * dpi)
+            {
+                pendingClick = false;
+                if (pendingItem != null) { BeginDrag(pendingItem, anchor); pendingItem = null; }
+                else { Select(null); BeginSel(SelMode.Move, anchor); }
+            }
             else return;
         }
         if (selMode != SelMode.None)
@@ -700,7 +719,7 @@ public partial class AnnotateWindow : Window
                     var c0 = Center;
                     double a0 = Math.Atan2(anchor.Y - c0.Y, anchor.X - c0.X), a1 = Math.Atan2(raw.Y - c0.Y, raw.X - c0.X);
                     double a = startAngle + (a1 - a0) * 180 / Math.PI;
-                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) a = Math.Round(a / 15) * 15;
+                    if (Mods.HasFlag(ModifierKeys.Shift)) a = Math.Round(a / 15) * 15;
                     else foreach (var snap in new double[] { 0, 90, -90, 180, -180 }) if (Math.Abs(a - snap) < 2) a = snap; // snap to straight angles
                     angle = 0; SetRotation(a);
                     return;
@@ -711,23 +730,25 @@ public partial class AnnotateWindow : Window
         }
         if (dragging && selected != null)
         {
-            var tt = Translate(selected);
-            tt.X = dragX0 + (raw.X - dragStart.X); tt.Y = dragY0 + (raw.Y - dragStart.Y);
-            ShowSelBox();
+            if (!dragMoved && (raw - dragStart).Length < 3 * dpi) return; // a click only selects
+            dragMoved = true;
+            var to = ClampFull(raw); // the grabbed point stays on the picture, so a drawing can't get lost
+            MoveTo(selected, dragX0 + (to.X - dragStart.X), dragY0 + (to.Y - dragStart.Y));
             return;
         }
         if (!drawing) { UpdateCursor(raw); if (!HasSel) PlaceHint(); return; }
         var q = ClampSel(raw);
         if (tool == "pixel") { Place(preview, new Rect(p0, q)); return; }
-        UpdateShape(q, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+        UpdateShape(q, Mods.HasFlag(ModifierKeys.Shift));
     }
 
-    void Ink_Up(object s, MouseButtonEventArgs e)
+    void Ink_Up(object s, MouseButtonEventArgs e) { Ink.ReleaseMouseCapture(); Up(e.GetPosition(Ink)); }
+
+    void Up(Point raw)
     {
-        Ink.ReleaseMouseCapture();
         if (pendingClick)
         {
-            pendingClick = false;
+            pendingClick = false; pendingItem = null;
             if (tool == "text") StartText(p0); else AddStep(p0);
             return;
         }
@@ -751,15 +772,18 @@ public partial class AnnotateWindow : Window
         if (dragging)
         {
             dragging = false;
+            if (selected == null || !dragMoved) return;
             var el = selected; var tt = Translate(el);
             double x0 = dragX0, y0 = dragY0, x1 = tt.X, y1 = tt.Y;
-            if (Math.Abs(x1 - x0) + Math.Abs(y1 - y0) > 0.5)
-                Push(new Act(() => { tt.X = x0; tt.Y = y0; ShowSelBox(); }, () => { tt.X = x1; tt.Y = y1; ShowSelBox(); }));
+            if (Math.Abs(x1 - x0) + Math.Abs(y1 - y0) > 0.5) Push(new Act(() => MoveTo(el, x0, y0), () => MoveTo(el, x1, y1)));
+            // Moved on the way with a drawing tool: let go of it, so the next colour is for the next drawing
+            if (tool != "select") Select(null);
+            UpdateCursor(raw);
             return;
         }
         if (!drawing) return;
         drawing = false;
-        var p = ClampSel(e.GetPosition(Ink));
+        var p = ClampSel(raw);
         if (tool == "pixel")
         {
             preview.Visibility = Visibility.Collapsed;
@@ -833,16 +857,35 @@ public partial class AnnotateWindow : Window
     {
         int x = Math.Clamp((int)Math.Floor(r.X), 0, pw - 1), y = Math.Clamp((int)Math.Floor(r.Y), 0, ph - 1);
         int w = Math.Max(1, Math.Min(pw - x, (int)Math.Ceiling(r.Width))), h = Math.Max(1, Math.Min(ph - y, (int)Math.Ceiling(r.Height)));
-        double block = Math.Max(4, size * 2);
-        var crop = new CroppedBitmap(src, new Int32Rect(x, y, w, h));
-        double sx = Math.Max(1.0 / w, 1 / block), sy = Math.Max(1.0 / h, 1 / block);
-        var small = new TransformedBitmap(crop, new ScaleTransform(sx, sy));
-        small.Freeze();
-        var img = new Image { Source = small, Stretch = Stretch.Fill, Tag = "pixel" };
-        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
-        Place(img, new Rect(x, y, w, h));
-        img.RenderTransform = new TranslateTransform();
-        return img;
+        var m = new Mosaic(src, new Int32Rect(x, y, w, h), Math.Max(4, size * 2)) { Tag = "pixel", RenderTransform = new TranslateTransform() };
+        m.At(0, 0);
+        return m;
+    }
+
+    /// <summary>Hides what is below it with big squares. Moved, it hides what is below its new place.</summary>
+    sealed class Mosaic : Image
+    {
+        readonly BitmapSource picture; readonly Int32Rect home; readonly double block;
+
+        public Mosaic(BitmapSource picture, Int32Rect home, double block)
+        {
+            this.picture = picture; this.home = home; this.block = block;
+            Stretch = Stretch.Fill;
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+        }
+
+        /// <summary>Moved by whole pixels from where it was drawn; the part outside the picture is left out.</summary>
+        public void At(int dx, int dy)
+        {
+            int l = Math.Max(0, home.X + dx), t = Math.Max(0, home.Y + dy);
+            int w = Math.Min(picture.PixelWidth, home.X + dx + home.Width) - l, h = Math.Min(picture.PixelHeight, home.Y + dy + home.Height) - t;
+            if (w <= 0 || h <= 0) { Source = null; Place(this, new Rect(l - dx, t - dy, 0, 0)); return; }
+            var crop = new CroppedBitmap(picture, new Int32Rect(l, t, w, h));
+            var small = new TransformedBitmap(crop, new ScaleTransform(Math.Max(1.0 / w, 1 / block), Math.Max(1.0 / h, 1 / block)));
+            small.Freeze();
+            Source = small;
+            Place(this, new Rect(l - dx, t - dy, w, h));
+        }
     }
 
     void AddStep(Point p)
@@ -920,27 +963,53 @@ public partial class AnnotateWindow : Window
         var n = new TranslateTransform(); e.RenderTransform = n; return n;
     }
 
+    /// <summary>Moves a drawing to an offset from where it was drawn.</summary>
+    void MoveTo(FrameworkElement el, double x, double y)
+    {
+        var t = Translate(el);
+        if (el is Mosaic m) { x = Math.Round(x); y = Math.Round(y); m.At((int)x, (int)y); }
+        t.X = x; t.Y = y;
+        ShowSelBox();
+    }
+
     IEnumerable<FrameworkElement> Annotations => Ink.Children.OfType<FrameworkElement>().Where(e => e != baseImg && e != editing);
 
-    FrameworkElement HitAnnotation(Point p)
+    /// <summary>The drawing that a press at p takes hold of, null: a press there draws (or moves the area).</summary>
+    FrameworkElement Grab(Point p)
+    {
+        if (tool is "area" or "select") return HitAnnotation(p, tool);
+        var el = HitAnnotation(p, tool);
+        if (!Mods.HasFlag(ModifierKeys.Control)) return el;
+        return el != null ? null : HitAnnotation(p, "select");
+    }
+
+    FrameworkElement HitAnnotation(Point p, string withTool)
     {
         foreach (var el in Annotations.Reverse())
         {
+            var grip = GripOf(el.Tag as string, withTool);
+            if (grip == Grip.None && el is not Mosaic) continue;
             var b = Bounds(el);
-            if (!Rect.Inflate(b, 6, 6).Contains(p)) continue;
-            bool thin = el is Polyline || el is Path || el is Rectangle { Fill: null } || el is Ellipse { Fill: null };
-            if (thin)
-            {
-                var sh = (Shape)el;
-                var geo = sh.RenderedGeometry.Clone();
-                if (el.TransformToAncestor(Ink) is Transform tr) geo.Transform = tr;
-                var pen = new Pen(Brushes.Black, Math.Max(10, sh.StrokeThickness + 8));
-                if (geo.StrokeContains(pen, p) || (el is Path && geo.FillContains(p))) return el;
-                continue;
-            }
-            return el;
+            if (b.IsEmpty || !Rect.Inflate(b, 6 * dpi, 6 * dpi).Contains(p)) continue;
+            if (Holds(el, b, p, grip)) return el;
+            if (el is Mosaic && b.Contains(p)) return null; // what it hides can't be grabbed through it
         }
         return null;
+    }
+
+    bool Holds(FrameworkElement el, Rect b, Point p, Grip grip)
+    {
+        if (grip == Grip.None) return false;
+        if (el is Shape sh && (grip == Grip.Line || el is Polyline or Path || sh.Fill == null))
+        {
+            var geo = sh.RenderedGeometry.Clone();
+            if (el.TransformToAncestor(Ink) is Transform tr) geo.Transform = tr;
+            var pen = new Pen(Brushes.Black, Math.Max(10 * dpi, sh.StrokeThickness + 8 * dpi));
+            return geo.StrokeContains(pen, p) || (el is Path && geo.FillContains(p));
+        }
+        // The edge of a pixelated part; anywhere on the others (drawing beside a text or a number stays possible)
+        if (grip == Grip.Line) return !(b.Width > 12 * dpi && b.Height > 12 * dpi && Rect.Inflate(b, -6 * dpi, -6 * dpi).Contains(p));
+        return tool == "select" || b.Contains(p);
     }
 
     Rect Bounds(FrameworkElement el)
@@ -1159,8 +1228,23 @@ public partial class AnnotateWindow : Window
     void Delete_Click(object s, RoutedEventArgs e) { if (selected != null) DeleteSelected(); else ClearAll(); }
     void Close_Click(object s, RoutedEventArgs e) => Close();
 
+    /// <summary>Ctrl switches between moving and drawing: show it before the mouse moves.</summary>
+    void ModifierChanged(KeyEventArgs e)
+    {
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl && Ink.IsMouseOver && !drawing && !dragging && !pendingClick && selMode == SelMode.None) UpdateCursor(Mouse.GetPosition(Ink));
+    }
+
+    protected override void OnPreviewKeyUp(KeyEventArgs e) { ModifierChanged(e); base.OnPreviewKeyUp(e); }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        ModifierChanged(e);
+        if (dragging)
+        {
+            // Esc puts the drawing back; nothing else happens in the middle of a move
+            if (e.Key == Key.Escape && selected != null) { MoveTo(selected, dragX0, dragY0); dragging = false; Ink.ReleaseMouseCapture(); if (tool != "select") Select(null); }
+            e.Handled = true; return;
+        }
         if (editing != null && editing.IsKeyboardFocused) { base.OnPreviewKeyDown(e); return; }
         var m = Keyboard.Modifiers;
         bool ctrl = m.HasFlag(ModifierKeys.Control), shift = m.HasFlag(ModifierKeys.Shift);

@@ -9,9 +9,10 @@ namespace Capture;
 
 /// <summary>
 /// Dims all screens and lets the user choose the recording area: draw, drag inside to move, resize from corners/edges.
-/// Enter / double-click confirms, Esc / right click cancels. The result is in physical pixel (virtual screen) coordinates.
+/// Enter / double-click confirms, Esc / right click cancels. Opened for a recording it waits with a Start button (the recording
+/// shortcut works like it). The result is in physical pixel (virtual screen) coordinates.
 /// </summary>
-sealed class RegionSelector : Window
+sealed partial class RegionSelector : Window
 {
     readonly Native.RECT virt;
     readonly Canvas canvas = new() { Background = Brushes.Transparent };
@@ -33,7 +34,8 @@ sealed class RegionSelector : Window
 
     readonly bool snip; // screenshot mode: selection on a frozen screen, even size not required
 
-    public RegionSelector(Native.RECT? initial, BitmapSource frozen = null)
+    /// <param name="record">Confirming starts a recording: says so on the button and in the hint, with the shortcut that does the same.</param>
+    public RegionSelector(Native.RECT? initial, BitmapSource frozen = null, bool record = false, string recordKey = null)
     {
         virt = Native.VirtualScreen();
         snip = frozen != null;
@@ -64,13 +66,21 @@ sealed class RegionSelector : Window
         var hintText = new TextBlock
         {
             Foreground = Brushes.White, FontSize = 13,
-            Text = Loc.T(snip ? "region.hintShot" : "region.hint"),
+            Text = record ? Loc.F("region.hintRec", string.IsNullOrEmpty(recordKey) ? "Enter" : "Enter / " + recordKey) : Loc.T(snip ? "region.hintShot" : "region.hint"),
         };
         hint = new Border { Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x15, 0x17, 0x1C)), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10, 16, 10), Child = hintText, IsHitTestVisible = false,
                             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1) };
         canvas.Children.Add(hint);
 
         var ok = new Button { Content = "✓  " + Loc.T(snip ? "region.takeEdit" : "region.use"), Style = (Style)app.FindResource("AccentButton"), Height = 30, Cursor = Cursors.Hand };
+        if (record)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            row.Children.Add(new TextBlock { Text = Loc.T("main.start"), VerticalAlignment = VerticalAlignment.Center });
+            if (!string.IsNullOrEmpty(recordKey)) row.Children.Add(new TextBlock { Text = recordKey, FontSize = 11, FontWeight = FontWeights.Normal, Opacity = 0.8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 1, 0, 0) });
+            ok.Content = row; ok.Style = (Style)app.FindResource("RecordButton");
+        }
         ok.Click += (_, _) => Confirm();
         var cancel = new Button { Content = Loc.T("common.cancel"), Height = 30, Margin = new Thickness(6, 0, 0, 0), Cursor = Cursors.Hand };
         cancel.Click += (_, _) => Close();
@@ -88,12 +98,12 @@ sealed class RegionSelector : Window
 
         SourceInitialized += (_, _) =>
         {
-            if (App.Offscreen) { Left = -30000; Top = 0; Width = 1400; Height = 800; }
+            if (App.Offscreen) { double d = VisualTreeHelper.GetDpi(this).DpiScaleX / App.TestScale; Native.PlaceWindow(this, new() { Left = -30000, Top = 0, Right = -30000 + (int)Math.Round(virt.W * d), Bottom = (int)Math.Round(virt.H * d) }, noActivate: true); }
             else Native.PlaceWindow(this, virt);
         };
         Loaded += (_, _) =>
         {
-            scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            scale = App.Offscreen ? App.TestScale : VisualTreeHelper.GetDpi(this).DpiScaleX;
             if (!initialPhys.IsEmpty)
             {
                 var r = ToDip(initialPhys);
@@ -113,6 +123,7 @@ sealed class RegionSelector : Window
     }
 
     readonly List<Native.MonitorInfo> mons = Native.ListMonitors();
+    string hintOn;
     Native.MonitorInfo MonUnderCursor()
     {
         Native.GetCursorPos(out var p);
@@ -148,7 +159,7 @@ sealed class RegionSelector : Window
         foreach (var h in handles) h.Visibility = vis;
 
         // Hint: top middle of the screen under the mouse
-        var mon = MonUnderCursor();
+        var mon = MonUnderCursor(); hintOn = mon.Device;
         var md = ToDip(new Rect(mon.Bounds.Left, mon.Bounds.Top, mon.Bounds.W, mon.Bounds.H));
         hint.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Canvas.SetLeft(hint, md.X + (md.Width - hint.DesiredSize.Width) / 2);
@@ -169,9 +180,14 @@ sealed class RegionSelector : Window
         Canvas.SetLeft(sizeTag, Math.Max(4, sel.Left)); Canvas.SetTop(sizeTag, ty);
 
         toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double bx = Math.Min(W - toolbar.DesiredSize.Width - 6, Math.Max(6, sel.Right - toolbar.DesiredSize.Width));
+        // On the screen the area is on: with screens of different heights the end of the window may not be visible anywhere
+        double tw = toolbar.DesiredSize.Width, th = toolbar.DesiredSize.Height;
+        int mx = p.Left + p.W / 2, my = p.Top + p.H / 2;
+        var on = mons.FirstOrDefault(m => mx >= m.Bounds.Left && mx < m.Bounds.Right && my >= m.Bounds.Top && my < m.Bounds.Bottom) ?? mon;
+        var od = ToDip(new Rect(on.Bounds.Left, on.Bounds.Top, on.Bounds.W, on.Bounds.H));
+        double bx = Math.Clamp(sel.Right - tw, od.X + 6, Math.Max(od.X + 6, od.Right - tw - 6));
         double by = sel.Bottom + 10;
-        if (by + toolbar.DesiredSize.Height > H - 6) by = Math.Max(6, sel.Bottom - toolbar.DesiredSize.Height - 10);
+        if (by + th > od.Bottom - 6) by = Math.Clamp(sel.Bottom - th - 10, od.Y + 6, Math.Max(od.Y + 6, od.Bottom - th - 6));
         Canvas.SetLeft(toolbar, bx); Canvas.SetTop(toolbar, by);
     }
 
@@ -199,7 +215,12 @@ sealed class RegionSelector : Window
 
     void OnMove(object s, MouseEventArgs e)
     {
-        if (mode == Mode.None) return;
+        if (mode == Mode.None)
+        {
+            var here = MonUnderCursor(); // the hint goes along to the screen with the mouse
+            if (here.Device != hintOn) Update();
+            return;
+        }
         var p = e.GetPosition(canvas);
         double W = ActualWidth, H = ActualHeight;
         p = new Point(Math.Clamp(p.X, 0, W), Math.Clamp(p.Y, 0, H));
@@ -249,7 +270,7 @@ sealed class RegionSelector : Window
         }
     }
 
-    void Confirm()
+    public void Confirm()
     {
         if (sel.IsEmpty || sel.Width < 8 || sel.Height < 8) return;
         var p = ToPhys(sel);
@@ -259,10 +280,11 @@ sealed class RegionSelector : Window
     }
 
     /// <summary>Opens the selector; returns the area if confirmed.</summary>
-    public static Task<Native.RECT?> Pick(Native.RECT? initial, BitmapSource frozen = null)
+    public static Task<Native.RECT?> Pick(Native.RECT? initial, bool record = false, string recordKey = null, Action<RegionSelector> created = null)
     {
         var tcs = new TaskCompletionSource<Native.RECT?>();
-        var w = new RegionSelector(initial, frozen);
+        var w = new RegionSelector(initial, null, record, recordKey) { ShowActivated = !App.Offscreen };
+        created?.Invoke(w);
         w.Closed += (_, _) => tcs.TrySetResult(w.Result);
         w.Show();
         return tcs.Task;

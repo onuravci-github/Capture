@@ -7,10 +7,28 @@ using System.Windows;
 
 namespace Capture;
 
+/// <summary>Where a drawing can be taken hold of to move it.</summary>
+enum Grip { None, Line, Body }
+
 /// <summary>Geometry of the screenshot editor, shared by both systems: rotation, 45° snapping and the clean freeform outline.</summary>
 static class ShotMath
 {
     internal static double Dist(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>
+    /// Where a drawing (arrow, line, rect, ellipse, pen, marker, text, step, pixel) can be grabbed while a tool is active. Drawing goes
+    /// first: with a drawing tool only the line or the edge of a drawing holds it, so new shapes can start inside it; the small ones
+    /// (text, number) are held anywhere. Pen and highlighter write over their own strokes, as in handwriting. The area tool only moves
+    /// the area. Ctrl (⌘) turns it round, see the editors.
+    /// </summary>
+    internal static Grip GripOf(string drawing, string tool) => tool switch
+    {
+        "area" => Grip.None,
+        "select" => Grip.Body,
+        "pen" or "marker" when drawing is "pen" or "marker" => Grip.None,
+        "pixel" when drawing == "pixel" => Grip.Body,
+        _ => drawing is "text" or "step" ? Grip.Body : Grip.Line,
+    };
 
     /// <summary>p turned around c (degrees, clockwise on screen).</summary>
     internal static Point Rot(Point p, Point c, double deg)

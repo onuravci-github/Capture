@@ -61,7 +61,7 @@ public partial class MainWindow : Window
         ScreenCombo.ItemsSource = mons;
         ScreenCombo.SelectedItem = mons.FirstOrDefault(m => m.Device == S.ScreenDevice) ?? mons.FirstOrDefault(m => m.Primary) ?? mons.FirstOrDefault();
         RefreshWindows();
-        (S.Source switch { "all" => SrcAll, "window" => SrcWindow, "region" => SrcRegion, "audio" => SrcAudio, _ => SrcScreen }).IsChecked = true;
+        ShowSource();
         UpdateRegionText();
 
         // Audio
@@ -85,6 +85,7 @@ public partial class MainWindow : Window
         AutoStart.IsChecked = Native.GetAutoStart();
         Indicator.IsChecked = S.ShowIndicator;
         CountdownOn.IsChecked = S.CountdownOn;
+        RememberOn.IsChecked = S.RememberChoices;
         NotifyOn.IsChecked = S.Notifications;
         UpdatesSection.Visibility = Updater.ShowSection ? Visibility.Visible : Visibility.Collapsed;
         VersionText.Text = Loc.F("main.version", Updater.Version);
@@ -107,6 +108,17 @@ public partial class MainWindow : Window
         ShowHotkeyErrors();
     }
 
+    /// <summary>The card of the current source. It also changes by itself: back to "Screen" once a recording has started.</summary>
+    void ShowSource()
+    {
+        var card = S.Source switch { "all" => SrcAll, "window" => SrcWindow, "region" => SrcRegion, "audio" => SrcAudio, _ => SrcScreen };
+        if (card.IsChecked == true) return;
+        bool was = loading; loading = true;
+        card.IsChecked = true;
+        loading = was;
+        if (!loading) Dispatcher.BeginInvoke(PlaceBottomRight, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     void RefreshWindows()
     {
         var prev = (WindowCombo.SelectedItem as Native.WinInfo)?.Hwnd ?? app.SelectedWindow;
@@ -125,6 +137,7 @@ public partial class MainWindow : Window
         ShotBtn.ToolTip = Loc.T("main.shotTip") + (string.IsNullOrEmpty(S.HotkeyShot) ? "" : "  ·  " + S.HotkeyShot);
         RecKey.Text = S.HotkeyToggle;
         Status.Text = app.LastMessage ?? "";
+        ShowSource();
         UpdateRegionText();
     }
 
@@ -175,6 +188,15 @@ public partial class MainWindow : Window
 
     void Notify_Changed(object s, RoutedEventArgs e) { if (!loading) { S.Notifications = NotifyOn.IsChecked == true; S.Save(); if (!S.Notifications) ShotToast.CloseAll(); } }
     void Countdown_Changed(object s, RoutedEventArgs e) { if (!loading) { S.CountdownOn = CountdownOn.IsChecked == true; S.Save(); } }
+
+    void Remember_Changed(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        S.RememberChoices = RememberOn.IsChecked == true;
+        if (!S.RememberChoices) S.ForgetChoices();
+        S.Save();
+        UpdateState();
+    }
 
     // ---------- Events ----------
     void Tab_Checked(object s, RoutedEventArgs e)
@@ -241,6 +263,9 @@ public partial class MainWindow : Window
             app.SelectedWindow = w.Hwnd;
             t = new CaptureTarget { Kind = SourceKind.Window, Hwnd = w.Hwnd, Title = w.Title };
         }
+        // The area is written right above this button: start with it. (The shortcut and the tray show it first and wait for the OK.)
+        else if (S.Source == "region" && app.SavedRegion is { } r && Native.VirtualScreen() is var v && r.Left >= v.Left && r.Top >= v.Top && r.Right <= v.Right && r.Bottom <= v.Bottom)
+            t = App.RegionTarget(r);
         await app.StartRecording(null, t);
     }
 

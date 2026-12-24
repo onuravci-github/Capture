@@ -101,7 +101,7 @@ sealed class ShotSession
         if (!Many) { from.SelectWhole(); return; }
         var old = windows.ToList(); var together = new ShotImage(from.Display, ShotImage.Together(images));
         images.Add(together);
-        var w = new AnnotateWindow(this, together, true);
+        var w = new AnnotateWindow(this, together, true); w.LikeBefore(from);
         closing = true; foreach (var o in old) o.Close(); closing = false;
         windows.Clear(); Add(w);
         MacNative.Show(w, MacNative.LevelOverlay, shadow: false); w.Activate(); w.SelectWhole();
@@ -111,6 +111,7 @@ sealed class ShotSession
 /// <summary>
 /// One-step screenshot: select an area on the frozen screen and draw on it in place (arrow, line, rectangle, ellipse, pen,
 /// highlighter, text, number, pixelate). Ways to select: Area, Freeform (transparent outside the shape) and Full screen.
+/// Drawings are moved by dragging them, with any tool (see ShotMath.GripOf); ⌘ switches between moving and drawing.
 /// ⌘C / Return: copy and close · ⌘S: save (and copy) and close · Esc: close. Works in picture pixels; the result is the exact
 /// pixels of the selection.
 /// </summary>
@@ -152,11 +153,13 @@ sealed class AnnotateWindow : Window
     Rect sel; double angle;                     // unrotated rectangle (pixels), degrees clockwise around its centre
     List<Point> lasso; Geometry lassoGeo;       // freeform outline (null: rectangle)
     SelMode selMode; int handle = -1; Point anchor; Rect startSel; double startAngle; List<Point> startLasso;
-    bool pendingClick, drawing, dragging; Point p0; Vector drag0;
-    Mark cur, selected; Rect? preview;
+    bool pendingClick, drawing, dragging, dragMoved; Point p0; Vector drag0; Point? mouse;
+    Mark cur, selected, pendingItem; Rect? preview;
     TextBox editing; Border editBox; Point editAt;
 
     static Settings S => App.Me?.S;
+    /// <summary>The settings, if the user wants the last choices remembered; otherwise null: every screenshot starts fresh.</summary>
+    static Settings Kept => S is { RememberChoices: true } s ? s : null;
     bool HasSel => sel.Width >= 2 && sel.Height >= 2;
 
     public AnnotateWindow(ShotSession owner, ShotImage image, bool fit)
@@ -183,26 +186,28 @@ sealed class AnnotateWindow : Window
         ui.Children.AddRange([modeBar, hint, bar, side]);
         Content = new Panel { Children = { surface, ui } };
 
-        if (S != null)
+        if (Kept is { } last)
         {
-            if (toolBtns.ContainsKey(S.AnnotTool ?? "") && S.AnnotTool is not ("area" or "select")) drawTool = S.AnnotTool;
-            size = Math.Clamp(S.AnnotSize, 1, 24);
-            if (S.AnnotColor is >= 0 and < 9) color = Palette[S.AnnotColor];
+            if (toolBtns.ContainsKey(last.AnnotTool ?? "") && last.AnnotTool is not ("area" or "select")) drawTool = last.AnnotTool;
+            size = Math.Clamp(last.AnnotSize, 1, 24);
+            if (last.AnnotColor is >= 0 and < 9) color = Palette[last.AnnotColor];
         }
         sizeSlider.Value = size; sizeValue.Text = size.ToString("0");
         sizeSlider.ValueChanged += (_, e) =>
         {
             size = Math.Round(e.NewValue); sizeValue.Text = size.ToString("0");
-            if (S != null) { S.AnnotSize = (int)size; S.Save(); }
+            if (Kept is { } k) { k.AnnotSize = (int)size; k.Save(); }
             StyleEdit(); Restyle();
         };
         foreach (var w in swatches) w.IsChecked = (Color)w.Tag == color;
-        SetShotMode(S?.ShotMode is "free" or "full" ? S.ShotMode : "area", false);
+        SetShotMode(Kept?.ShotMode is "free" or "full" ? Kept.ShotMode : "area", false);
         SelectTool("area");
 
         surface.PointerPressed += OnDown; surface.PointerMoved += OnMove; surface.PointerReleased += OnUp;
-        surface.PointerExited += (_, _) => { if (!HasSel) LayoutUi(); };
+        surface.PointerExited += (_, _) => { mouse = null; if (!HasSel) LayoutUi(); };
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+        // ⌘ switches between moving and drawing: show it before the mouse moves
+        AddHandler(KeyDownEvent, (_, e) => ModifierChanged(e, true), RoutingStrategies.Tunnel, handledEventsToo: true); AddHandler(KeyUpEvent, (_, e) => ModifierChanged(e, false), RoutingStrategies.Tunnel);
         Opened += (_, _) => LayoutUi();
     }
 
@@ -283,13 +288,21 @@ sealed class AnnotateWindow : Window
             Ui.Button("\uE711", null, session.Close, "icon", Loc.T("annot.closeTip")));
     }
 
-    /// <summary>How the next selection is made. user: remember it and tell the other displays.</summary>
+    /// <summary>This window takes the place of another one: the choices made there go on.</summary>
+    internal void LikeBefore(AnnotateWindow w)
+    {
+        drawTool = w.drawTool; sizeSlider.Value = w.size; fillBtn.IsChecked = w.fill; color = w.color;
+        foreach (var b in swatches) b.IsChecked = (Color)b.Tag == color;
+        SetShotMode(w.shotMode, false);
+    }
+
+    /// <summary>How the next selection is made. user: tell the other displays, and keep it if the setting is on.</summary>
     public void SetShotMode(string id, bool user)
     {
         shotMode = id;
         foreach (var (key, b) in modeBtns) b.IsChecked = key == id;
         hintText.Text = Loc.T(id switch { "free" => "annot.hintFree", "full" => session.Many ? "annot.hintFullMany" : "annot.hintFull", _ => "annot.hint" });
-        if (user) { if (S != null && S.ShotMode != id) { S.ShotMode = id; S.Save(); } session.SetMode(id); }
+        if (user) { if (Kept is { } k && k.ShotMode != id) { k.ShotMode = id; k.Save(); } session.SetMode(id); }
         LayoutUi();
     }
 
@@ -299,7 +312,7 @@ sealed class AnnotateWindow : Window
     {
         color = Palette[i];
         for (int n = 0; n < swatches.Count; n++) swatches[n].IsChecked = n == i;
-        if (S != null) { S.AnnotColor = i; S.Save(); }
+        if (Kept is { } k) { k.AnnotColor = i; k.Save(); }
         StyleEdit(); Restyle();
         if (tool == "area" && HasSel) SelectTool(drawTool);   // picking a colour means the user wants to draw
     }
@@ -309,7 +322,7 @@ sealed class AnnotateWindow : Window
         CommitText();
         tool = id;
         foreach (var (key, b) in toolBtns) b.IsChecked = key == id;
-        if (id is not ("area" or "select")) { drawTool = id; if (S != null && S.AnnotTool != id) { S.AnnotTool = id; S.Save(); } }
+        if (id is not ("area" or "select")) { drawTool = id; if (Kept is { } k && k.AnnotTool != id) { k.AnnotTool = id; k.Save(); } }
         if (id != "select") Select(null);
         UpdateCursor(null);
         LayoutUi();
@@ -367,7 +380,7 @@ sealed class AnnotateWindow : Window
         return sel.Inflate(b).Contains(l) && !(sel.Width > 2 * b && sel.Height > 2 * b && sel.Deflate(b).Contains(l));
     }
 
-    void UpdateCursor(Point? at)
+    void UpdateCursor(Point? at, bool turned = false)
     {
         var c = tool switch { "select" => StandardCursorType.Arrow, "text" => StandardCursorType.Ibeam, _ => StandardCursorType.Cross };
         if (at is { } q)
@@ -380,9 +393,24 @@ sealed class AnnotateWindow : Window
                 int idx = (int)Math.Round((((h is 0 or 4 ? 45 : h is 2 or 6 ? 135 : h is 1 or 5 ? 90 : 0) + angle) % 180 + 180) % 180 / 45.0) % 4;
                 c = idx switch { 0 => StandardCursorType.SizeWestEast, 1 => StandardCursorType.TopLeftCorner, 2 => StandardCursorType.SizeNorthSouth, _ => StandardCursorType.TopRightCorner };
             }
-            else if (OnBorder(q) || tool == "area" && InSel(q)) c = StandardCursorType.SizeAll;
+            else if (OnBorder(q) || tool == "area" && InSel(q) || HasSel && Grab(q, turned) != null) c = StandardCursorType.SizeAll;
         }
-        surface.Cursor = Overlay.Cursor(c);
+        surface.Cursor = Overlay.Cursor(CursorNow = c);
+    }
+    internal StandardCursorType CursorNow { get; private set; }
+
+    /// <summary>The drawing that a press at p takes hold of, null: a press there draws (or moves the area). turned: with ⌘ it is the other way round.</summary>
+    Mark Grab(Point p, bool turned)
+    {
+        var m = Mark.Under(marks, p, tool);
+        if (!turned || tool is "area" or "select") return m;
+        return m != null ? null : Mark.Under(marks, p, "select");
+    }
+
+    void ModifierChanged(KeyEventArgs e, bool down)
+    {
+        bool key = OperatingSystem.IsMacOS() ? e.Key is Key.LWin or Key.RWin : e.Key is Key.LeftCtrl or Key.RightCtrl;
+        if (key && mouse is { } p && !drawing && !dragging && !pendingClick && selMode == SelMode.None) UpdateCursor(p, down);
     }
 
     public void SetSelection(Rect px)
@@ -456,17 +484,14 @@ sealed class AnnotateWindow : Window
             }
             return;
         }
-        if (!InSel(raw) && tool != "select") return;   // drawing only inside the area
+        var hit = Grab(raw, Ui.Cmd(e.KeyModifiers));
+        bool clickAdds = tool is "text" or "step" && InSel(raw);
+        if (hit != null && !clickAdds) { BeginDrag(hit, raw); return; }
+        Select(null);                  // a colour picked from now on is for the next drawing
+        if (!InSel(raw)) return;       // drawing only inside the area
         var p = ClampSel(raw);
-        if (tool == "select")
-        {
-            var hit = marks.LastOrDefault(m => m.Hit(raw));
-            Select(hit);
-            if (hit != null) { dragging = true; anchor = raw; drag0 = hit.Offset; }
-            else if (InSel(raw)) BeginSel(SelMode.Move, raw);   // drag from an empty spot: move the area
-            return;
-        }
-        if (tool is "text" or "step") { pendingClick = true; anchor = raw; p0 = p; return; }   // click adds; press and drag moves the area
+        if (tool == "select") { BeginSel(SelMode.Move, raw); return; }   // drag from an empty spot: move the area
+        if (clickAdds) { pendingClick = true; pendingItem = hit; anchor = raw; p0 = p; return; }   // click adds; press and drag moves the drawing under the mouse or the area
 
         drawing = true; p0 = p;
         cur = tool switch
@@ -481,13 +506,26 @@ sealed class AnnotateWindow : Window
         surface.InvalidateVisual();
     }
 
+    void BeginDrag(Mark m, Point raw) { Select(m); dragging = true; dragMoved = false; anchor = raw; drag0 = m.Offset; }
+
     void OnMove(object s, PointerEventArgs e)
     {
-        var raw = Px(e); bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        if (pendingClick) { if (Dist(raw, anchor) > 5 * k) { pendingClick = false; BeginSel(SelMode.Move, anchor); } else return; }
+        var raw = Px(e); bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift); mouse = raw;
+        if (pendingClick)
+        {
+            if (Dist(raw, anchor) <= 5 * k) return;
+            pendingClick = false;
+            if (pendingItem != null) { BeginDrag(pendingItem, anchor); pendingItem = null; } else { Select(null); BeginSel(SelMode.Move, anchor); }
+        }
         if (selMode != SelMode.None) { MoveSel(raw, shift); LayoutUi(); return; }
-        if (dragging && selected != null) { selected.Offset = new Vector(drag0.X + raw.X - anchor.X, drag0.Y + raw.Y - anchor.Y); surface.InvalidateVisual(); return; }
-        if (!drawing) { UpdateCursor(raw); return; }
+        if (dragging && selected != null)
+        {
+            if (!dragMoved && Dist(raw, anchor) < 3 * k) return;   // a click only selects
+            dragMoved = true;
+            var to = ClampFull(raw);   // the grabbed point stays on the picture, so a drawing can't get lost
+            selected.Offset = new Vector(drag0.X + to.X - anchor.X, drag0.Y + to.Y - anchor.Y); surface.InvalidateVisual(); return;
+        }
+        if (!drawing) { UpdateCursor(raw, Ui.Cmd(e.KeyModifiers)); return; }
         var q = ClampSel(raw);
         switch (cur)
         {
@@ -542,7 +580,7 @@ sealed class AnnotateWindow : Window
     void OnUp(object s, PointerReleasedEventArgs e)
     {
         e.Pointer.Capture(null);
-        if (pendingClick) { pendingClick = false; if (tool == "text") StartText(p0); else Add(new StepMark { At = p0, Number = marks.OfType<StepMark>().Count() + 1 }); return; }
+        if (pendingClick) { pendingClick = false; pendingItem = null; if (tool == "text") StartText(p0); else Add(new StepMark { At = p0, Number = marks.OfType<StepMark>().Count() + 1 }); return; }
         if (selMode != SelMode.None)
         {
             var m = selMode; selMode = SelMode.None; handle = -1;
@@ -561,8 +599,12 @@ sealed class AnnotateWindow : Window
         if (dragging)
         {
             dragging = false;
+            if (selected == null || !dragMoved) return;
             var el = selected; Vector from = drag0, to = el.Offset;
             if (Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y) > 0.5) Push(new Act(() => el.Offset = from, () => el.Offset = to));
+            // moved on the way with a drawing tool: let go of it, so the next colour is for the next drawing
+            if (tool != "select") Select(null);
+            UpdateCursor(Px(e), Ui.Cmd(e.KeyModifiers));
             return;
         }
         if (!drawing) return;
@@ -731,6 +773,12 @@ sealed class AnnotateWindow : Window
         if (editing is { IsFocused: true }) return;
         bool cmd = Ui.Cmd(e.KeyModifiers), shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         e.Handled = true;
+        if (dragging)
+        {
+            // Esc puts the drawing back; nothing else happens in the middle of a move
+            if (e.Key == Key.Escape && selected != null) { selected.Offset = drag0; dragging = false; if (tool != "select") Select(null); surface.InvalidateVisual(); }
+            return;
+        }
         // before anything is selected: 1 / 2 / 3 = Area / Freeform / Full screen, F = full screen right away
         if (!cmd && !HasSel && selMode == SelMode.None && tool == "area")
         {
@@ -863,6 +911,11 @@ sealed class AnnotateWindow : Window
     internal bool FreeSelection => lasso != null;
     internal string Tool => tool;
     internal int Drawings => marks.Count;
+    internal IReadOnlyList<Mark> Marks => marks;
+    internal Mark Chosen => selected;
+    internal string Mode => shotMode;
+    internal (string tool, double size, Color color) Choices => (drawTool, size, color);
+    internal Rect Area => sel;
     internal TextBox Editing => editing;
     /// <summary>Picture pixels → window points, for simulated mouse input.</summary>
     internal Point Dip(double x, double y) => new(x / k + off.X, y / k + off.Y);

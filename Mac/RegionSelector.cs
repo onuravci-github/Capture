@@ -10,7 +10,8 @@ namespace Capture;
 
 /// <summary>
 /// Dims all displays and lets the user choose the recording area: draw, drag inside to move, resize from corners/edges.
-/// Return / double click confirms, Esc / right click cancels. One window per display (a Mac window can't reach over two), so the
+/// Return / double click confirms, Esc / right click cancels. Opened for a recording it waits with a Start button (the recording
+/// shortcut works like it). One window per display (a Mac window can't reach over two), so the
 /// area lies on one display. The result is in global points.
 /// </summary>
 sealed class RegionSelector : Window
@@ -30,7 +31,7 @@ sealed class RegionSelector : Window
 
     bool Has => sel.Width >= 2 && sel.Height >= 2;
 
-    RegionSelector(MacDisplay d, List<RegionSelector> group, TaskCompletionSource<Rect?> result, Rect? initial)
+    RegionSelector(MacDisplay d, List<RegionSelector> group, TaskCompletionSource<Rect?> result, Rect? initial, bool record, string recordKey)
     {
         display = d; all = group; done = result;
         Overlay.Setup(this, Loc.T("src.region"), activate: true);
@@ -39,10 +40,18 @@ sealed class RegionSelector : Window
         canvas.Children.Add(dim); canvas.Children.Add(line);
         for (int i = 0; i < 8; i++) { handles[i] = new Rectangle { Width = 10, Height = 10, Fill = Brushes.White, Stroke = Ui.Res("Accent"), StrokeThickness = 1.5, RadiusX = 2, RadiusY = 2, IsHitTestVisible = false }; canvas.Children.Add(handles[i]); }
         sizeTag = new Border { Background = Overlay.Brush(0xE615171C), CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 3), Child = sizeText, IsHitTestVisible = false };
-        var help = Ui.Text(Loc.T("region.hint"), 13, wrap: true); help.Foreground = Brushes.White; help.MaxWidth = Math.Max(300, d.Bounds.Width - 120); help.TextAlignment = TextAlignment.Center;
+        var help = Ui.Text(record ? Loc.F("region.hintRec", string.IsNullOrEmpty(recordKey) ? "Return" : "Return / " + recordKey) : Loc.T("region.hint"), 13, wrap: true); help.Foreground = Brushes.White; help.MaxWidth = Math.Max(300, d.Bounds.Width - 120); help.TextAlignment = TextAlignment.Center;
         hint = new Border { Background = Overlay.Brush(0xEE15171C), BorderBrush = Overlay.Brush(0x30FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 10), Child = help, IsHitTestVisible = false };
         var ok = Ui.Button(null, Loc.T("region.use"), Confirm, "accent"); var no = Ui.Button(null, Loc.T("common.cancel"), Cancel);
         var full = Ui.Button(null, Loc.T("region.full"), () => { sel = new Rect(display.Bounds.Size); Refresh(); }, tip: Loc.T("region.fullTip"));
+        if (record)
+        {
+            // confirming starts the recording: the button says so, with the shortcut that does the same
+            ok.Classes.Remove("accent"); ok.Classes.Add("startrec");
+            var row = Ui.Row(8, new Ellipse { Width = 10, Height = 10, Fill = Brushes.White, VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = Loc.T("main.start"), VerticalAlignment = VerticalAlignment.Center });
+            if (!string.IsNullOrEmpty(recordKey)) row.Children.Add(new TextBlock { Text = recordKey, FontSize = 13, Opacity = 0.9, VerticalAlignment = VerticalAlignment.Center });
+            ok.Content = row;
+        }
         foreach (var b in new[] { ok, no, full }) b.Height = 32;
         toolbar = new Border { Background = Overlay.Brush(0xF215171C), BorderBrush = Overlay.Brush(0x30FFFFFF), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(5), Cursor = Cursor.Default, Child = Ui.Row(6, full, no, ok) };
         canvas.Children.Add(sizeTag); canvas.Children.Add(hint); canvas.Children.Add(toolbar);
@@ -177,19 +186,27 @@ sealed class RegionSelector : Window
     internal static List<RegionSelector> Current;
     internal void TestSelect(Rect local) { sel = local; Refresh(); }
     internal void TestConfirm() => Confirm();
+    internal Rect Area => sel;
+    internal string HintText => ((TextBlock)hint.Child).Text;
 #endif
 
-    /// <summary>Opens the selector; returns the area if confirmed.</summary>
-    public static async Task<Rect?> Pick(Rect? initial)
+    static List<RegionSelector> open;
+    /// <summary>As if Return was pressed; nothing happens while there is no area yet.</summary>
+    public static void ConfirmOpen() => open?.FirstOrDefault(w => w.Has)?.Confirm();
+
+    /// <summary>Opens the selector; returns the area if confirmed. record: confirming starts a recording, recordKey is the shortcut for it.</summary>
+    public static async Task<Rect?> Pick(Rect? initial, bool record = false, string recordKey = null)
     {
         var back = MacSystem.RememberFront();
         var done = new TaskCompletionSource<Rect?>(); var all = new List<RegionSelector>();
-        foreach (var d in MacNative.Displays()) all.Add(new RegionSelector(d, all, done, initial));
+        foreach (var d in MacNative.Displays()) all.Add(new RegionSelector(d, all, done, initial, record, recordKey));
+        open = all;
 #if LOCAL_TESTS
         Current = all;
 #endif
         foreach (var w in all.ToList()) MacNative.Show(w, MacNative.LevelOverlay, shadow: false);
         var r = await done.Task;
+        open = null;
         back();
         return r;
     }

@@ -51,6 +51,12 @@ public class Settings
     public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
     public string SkippedVersion { get; set; } = "";
     public bool AlwaysOnTop { get; set; } = false;  // main window always on top
+    /// <summary>
+    /// Off (default): the one-off choices (screenshot mode, tool, colour, thickness; recording source and area) start from the standard
+    /// ones every time. On: the last used ones are kept, also over a restart.
+    /// </summary>
+    public bool RememberChoices { get; set; }
+
     // Last chosen area (physical pixels, virtual screen coordinates); none if W=0
     public int RegionX { get; set; }
     public int RegionY { get; set; }
@@ -74,6 +80,12 @@ public class Settings
     public int AnnotColor { get; set; } = 0;
     /// <summary>How a screenshot area is chosen: "area" (rectangle), "free" (freeform) or "full" (whole screen). Last used.</summary>
     public string ShotMode { get; set; } = "area";
+
+    /// <summary>The screenshot editor starts with the standard way of selecting, tool, thickness and colour again.</summary>
+    public void ForgetShot() { ShotMode = "area"; AnnotTool = "arrow"; AnnotSize = 4; AnnotColor = 0; }
+    /// <summary>The next recording starts from "Screen" again. Which screen that is stays: it is a device, like the microphone.</summary>
+    public void ForgetSource() { Source = "screen"; RegionX = RegionY = RegionW = RegionH = 0; }
+    public void ForgetChoices() { ForgetShot(); ForgetSource(); }
 
     /// <summary>Headless tests must not write the real settings file.</summary>
     public static bool NoSave;
@@ -114,6 +126,8 @@ public class Settings
                     s.HotkeyDefaults = 1;
                     s.Save();
                 }
+                // what an older version (or the last run) left behind
+                if (!s.RememberChoices) s.ForgetChoices();
                 return s;
             }
         }

@@ -149,6 +149,9 @@ public static class Native
     /// <summary>The virtual screen covering all screens (physical pixels).</summary>
     public static RECT VirtualScreen()
     {
+#if LOCAL_TESTS
+        if (TestMonitors is { } tm) return new RECT { Left = tm.Min(m => m.Bounds.Left), Top = tm.Min(m => m.Bounds.Top), Right = tm.Max(m => m.Bounds.Right), Bottom = tm.Max(m => m.Bounds.Bottom) };
+#endif
         int x = GetSystemMetrics(76), y = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79);
         return new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
     }
@@ -364,8 +367,14 @@ public static class Native
         public override string ToString() => Display;
     }
 
+#if LOCAL_TESTS
+    internal static List<MonitorInfo> TestMonitors;
+#endif
     public static List<MonitorInfo> ListMonitors()
     {
+#if LOCAL_TESTS
+        if (TestMonitors != null) return TestMonitors;
+#endif
         var list = new List<MonitorInfo>();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hm, IntPtr hdc, ref RECT r, IntPtr d) =>
         {

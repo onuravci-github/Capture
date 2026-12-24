@@ -32,7 +32,7 @@ public sealed class MainWindow : Window
     readonly Border screenNote, lostNote, micNote;
     readonly ToggleSwitch micOn, sysOn;
     readonly Button recBtn, shotBtn;
-    ToggleButton fps30, fps60; ToggleSwitch topmost;
+    ToggleButton fps30, fps60; ToggleSwitch topmost, remember;
     TextBlock hkInfo;
 
     public MainWindow()
@@ -192,6 +192,7 @@ public sealed class MainWindow : Window
         if (Permissions.Screen && app.LastMessage == Loc.T("mac.err.noScreenPermission")) app.LastMessage = null;   // it was turned on meanwhile
         if (app.SavedRegion is { } r) { double k = MacNative.DisplayAt(r.Center).Scale; regionText.Text = Loc.F("main.regionInfo", Math.Round(r.Width * k), Math.Round(r.Height * k), r.X, r.Y); }
         else regionText.Text = Loc.T("main.regionNone");
+        if (cards.TryGetValue(S.Source, out var card) && card.IsChecked != true) SetSource(S.Source, false);   // back to "Screen" once a recording has started
         regionText.Foreground = Ui.Res(app.SavedRegion != null ? "Text" : "TextDim");
         screenNote.IsVisible = Permissions.Known && !Permissions.Screen && !Permissions.Lost;
         lostNote.IsVisible = Permissions.Known && !Permissions.Screen && Permissions.Lost;
@@ -212,6 +213,8 @@ public sealed class MainWindow : Window
             if (windows.SelectedItem is not MacWindow w) { app.LastMessage = Loc.T("main.pickWindowFirst"); Refresh(); return; }
             t = App.WindowTarget(w);
         }
+        // the area is written right above this button: start with it (the shortcut and the menu show it first and wait for the OK)
+        else if (S.Source == "region" && app.SavedRegion is { } r) t = App.RegionTarget(r);
         await app.StartRecording(null, t);
     }
 
@@ -244,6 +247,7 @@ public sealed class MainWindow : Window
         foreach (var c in new[] { lang, enc }) c.Width = 180;
         var general = Ui.Col(4, Line(null, Loc.T("main.autoStart"), login), Line(null, Loc.T("main.indicator"), Switch(S.ShowIndicator, v => { S.ShowIndicator = v; S.Save(); })),
             Line(null, Loc.T("main.notifications"), Switch(S.Notifications, v => { S.Notifications = v; S.Save(); if (!v) ShotToast.CloseAll(); })), Line(null, Loc.T("main.countdown"), Switch(S.CountdownOn, v => { S.CountdownOn = v; S.Save(); })),
+            Ui.Tip(Line(null, Loc.T("main.remember"), remember = Switch(S.RememberChoices, v => { S.RememberChoices = v; if (!v) S.ForgetChoices(); S.Save(); Refresh(); })), Loc.T("main.rememberTip")),
             Line(null, Loc.T("main.topmost"), topmost), Line(null, Loc.T("main.language"), lang), Line(null, Loc.T("mac.encoder"), enc));
 
         var dir = new TextBox { IsReadOnly = true, Text = Ui.Home(S.OutputDir) }; ToolTip.SetTip(dir, S.OutputDir);
@@ -356,6 +360,8 @@ public sealed class MainWindow : Window
     internal ToggleButton TabRecord => tabRec;
     internal ToggleButton TabSettings => tabSet;
     internal ToggleButton Pin => pin;
+    internal ToggleSwitch Remember => remember;
+    internal Button RecordButton => recBtn;
     internal bool SettingsShown => pageSet.IsVisible;
 #endif
 }

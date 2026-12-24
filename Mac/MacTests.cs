@@ -342,6 +342,9 @@ static partial class MacTests
         Click(w.Cards["window"], w); Pump(5, () => w.WindowList.ItemCount == 2); Check("windows listed", w.WindowList.ItemCount == 2 && S.Source == "window"); Shot("02-window", w);
         Click(w.Cards["audio"], w); Check("source is remembered", S.Source == "audio"); Shot("03-audio", w);
         w.OpenSettings(); Shot("04-settings", w);
+        Check("last choices are not remembered by default", !S.RememberChoices && w.Remember.IsChecked == false);
+        w.Remember.IsChecked = true; S.ShotMode = "free"; Check("remember: switched on", S.RememberChoices && S.Source == "audio");
+        w.Remember.IsChecked = false; Check("switched off: everything is standard again at once, the card too", !S.RememberChoices && S.Source == "screen" && S.ShotMode == "area" && w.Cards["screen"].IsChecked == true);
         S.HotkeyToggle = ""; app.HotkeyErrors.Add("⌃⌥K"); w.Close(); Pump(0.2); S.HotkeyToggle = "Ctrl+Alt+X";
 
         // ---- area: draw it with the mouse, then the main window shows it
@@ -355,9 +358,26 @@ static partial class MacTests
         Check("all area windows closed", RegionSelector.Current.All(r => !r.IsVisible)); Click(w.Cards["screen"], w); S.Source = "region";
         w.Close(); Pump(0.2); app.ShowMain(); w = app.Main; Shot("07-main-area", w);
 
+        // ---- the shortcut with an area from before: shown first, waits for the OK
+        RegionSelector Waiting() => RegionSelector.Current?.FirstOrDefault(r => r.IsVisible && r.Area.Width > 0);
+        void Hot(int id = 1) => app.TestHotkey(id);
+        void Key1(Window of, Key k, PhysicalKey p) => of.KeyPress(k, RawInputModifiers.None, p, null);
+        RegionSelector.Current = null; Hot(); Check("area from before: waits for the OK", Pump(8, () => Waiting() != null) && !Pump(1, () => app.Countdown != null || app.Session != null)); sel = Waiting();
+        Check("it shows the area from before, movable", sel.Area == new Rect(300, 200, 800, 450), sel.Area); Check("hint names the shortcut", sel.HintText.Contains("Return / ⌃⌥X"), sel.HintText); Shot("07b-area-waiting", sel); Shot("07c-area-waiting-other-display", RegionSelector.Current[1]);
+        Hot(2); Hot(4); Pump(0.3); Check("the other shortcuts do nothing meanwhile", sel.IsVisible && app.Shot == null && app.Session == null);
+        Key1(sel, Key.Escape, PhysicalKey.Escape); Check("Esc: no recording, the choice stays, the main window is back", Pump(4, () => !app.Busy) && app.Session == null && app.Countdown == null && S.Source == "region" && S.RegionW == 800 && app.Main?.IsVisible == true);
+        Hot(); Pump(5, () => Waiting() != null); Hot(); Check("the shortcut again confirms", Pump(4, () => app.Countdown != null) && app.Main == null); Hot(); Check("in the countdown it still cancels, the choice stays", Pump(4, () => !app.Busy) && app.Session == null && S.Source == "region" && S.RegionW == 800);
+        int keepW = S.RegionW; S.RegionW = 0; RegionSelector.Current = null; Hot(); Pump(4, () => RegionSelector.Current?.All(r => r.IsVisible) == true); Hot(); Check("without an area the shortcut waits until one is drawn", !Pump(0.4, () => app.Countdown != null) && RegionSelector.Current.All(r => r.IsVisible)); Key1(RegionSelector.Current[0], Key.Escape, PhysicalKey.Escape); Pump(3, () => !app.Busy); S.RegionW = keepW;
+        // an area on the other display: its buttons are there
+        (S.RegionX, S.RegionY, S.RegionW, S.RegionH) = (1512, -98, 1920, 1080); Hot(); Pump(5, () => Waiting() != null); Check("a whole other display", Waiting() == RegionSelector.Current[1]); Shot("07d-area-waiting-whole", Waiting()); Key1(RegionSelector.Current[0], Key.Escape, PhysicalKey.Escape); Pump(3, () => !app.Busy);
+        // the start button uses the area that is written above it
+        (S.RegionX, S.RegionY, S.RegionW, S.RegionH) = (300, 200, 800, 450); app.ShowMain(); Pump(0.3); Click(app.Main.RecordButton, app.Main); Check("start button: no second question", Pump(5, () => app.Countdown != null)); Hot(); Pump(3, () => !app.Busy);
+
         // ---- a recording from start to end
-        start = app.StartRecording(null, null); Check("countdown appears", Pump(8, () => app.Countdown != null)); Pump(1.25); Shot("08-countdown", app.Countdown);
+        Hot(); Pump(5, () => Waiting() != null); sel = Waiting(); Drag(sel, new Point(700, 425), new Point(750, 445)); Check("the waiting area can be moved", sel.Area == new Rect(350, 220, 800, 450), sel.Area); Drag(sel, new Point(1150, 670), new Point(1160, 680)); Check("and resized", sel.Area == new Rect(350, 220, 810, 460), sel.Area);
+        Key1(sel, Key.Enter, PhysicalKey.Enter); start = Task.Run(async () => { while (app.Busy) await Task.Delay(20); }); Check("countdown appears", Pump(8, () => app.Countdown != null)); Pump(1.25); Shot("08-countdown", app.Countdown);
         Check("recording runs", Pump(15, () => start.IsCompleted) && app.Session != null, app.LastMessage); Check("main window is out of the way", app.Main == null);
+        Check("the moved area is recorded, the next recording starts from the standard source", app.LastTarget is { Kind: SourceKind.Region } t0 && t0.Region == new Rect(350, 220, 810, 460) && S.Source == "screen" && S.RegionW == 0);
         Check("menu while recording", app.TestMenuText.StartsWith(Loc.T("mac.tray.stop")) && !app.TestMenuText.Contains(Loc.T("tray.start"))); SameMenu("recording");
         Pump(1.2); Shot("09-indicator", app.Pill); Shot("10-area-frame", app.Frame); Check("indicator shows both sounds", app.Session?.HasMic == true && app.Session.HasSys);
         var stop = app.StopRecording(); Pump(15, () => stop.IsCompleted); var rv = app.LastReview; Check("review opens, indicator is gone", rv != null && app.Pill == null && app.Frame == null); Check("menu after recording", app.TestMenuText.Replace(Loc.T("mac.tray.unsaved") + " | ", "") == idle && app.TestMenuText != idle, app.TestMenuText); SameMenu("after recording");
@@ -371,7 +391,8 @@ static partial class MacTests
         rv.Close(); Pump(0.4); Check("closing after saving asks nothing", !rv.IsVisible && asked.Count == 0, string.Join(",", asked));
 
         // ---- audio only, stopped by macOS
-        S.CountdownOn = false; Fake("stopped"); start = app.StartRecording(SourceKind.Audio, null); Pump(10, () => start.IsCompleted);
+        S.CountdownOn = false; S.RememberChoices = true; S.Source = "region"; (S.RegionX, S.RegionY, S.RegionW, S.RegionH) = (300, 200, 800, 450); Hot(); Pump(5, () => Waiting() != null); Hot(); Check("remember on: source and area are kept", Pump(12, () => app.Session != null && !app.Busy) && S.Source == "region" && S.RegionW == 800); var ab = app.AbortRecording(); Pump(5, () => ab.IsCompleted); S.RememberChoices = false; S.ForgetChoices();
+        Fake("stopped"); start = app.StartRecording(SourceKind.Audio, null); Pump(10, () => start.IsCompleted);
         Check("ended by macOS: review opens by itself", Pump(15, () => app.LastReview is { } r && r != rv)); rv = app.LastReview; Pump(2); Shot("16-review-audio", rv);
         Check("ended by macOS: says so", ShotToast.Open.Count == 1); if (ShotToast.Open.Count > 0) Shot("17-notification-ended", ShotToast.Open[0]); ShotToast.CloseAll();
         rv.Close(); Check("closing without saving asks first", Pump(3, () => !rv.IsVisible) && asked.LastOrDefault() == Loc.T("review.unsavedTitle"), asked.LastOrDefault());
@@ -527,6 +548,7 @@ static partial class MacTests
     static void Editor(App app, AnnotateWindow a, Action<string, Window> shot, string dir)
     {
         static void Press(Window w, Key k, PhysicalKey p, bool cmd = false, bool shift = false) { var m = (cmd ? OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control : 0) | (shift ? RawInputModifiers.Shift : 0); w.KeyPress(k, m, p, null); Pump(0.05); }
+        Moves(app, a, shot); Press(a, Key.A, PhysicalKey.A); Press(a, Key.C, PhysicalKey.C);
         // rectangle selection in points (0,0 = top left of the display): 200,130 – 1400,770
         Drag(a, new(200, 130), new(1400, 770)); Check("area selected, drawing starts", a.Selected && a.Tool == "arrow", a.Tool);
         Press(a, Key.R, PhysicalKey.R); Drag(a, new(300, 210), new(740, 415));
@@ -561,8 +583,62 @@ static partial class MacTests
         using (var b = all.RenderSelection()) Check("all displays: full resolution", b.PixelSize == new PixelSize(6864, 2160), b.PixelSize);
         var save = all.SaveAndClose(); Pump(20, () => save.IsCompleted); Check("saved and closed", save.Result != null && File.Exists(save.Result) && app.Shot == null, save.Result);
         Pump(1); Check("notification after saving", ShotToast.Open.Count == 1); if (ShotToast.Open.Count > 0) shot("29-notification-shot", ShotToast.Open[0]); ShotToast.CloseAll();
+        // the last choices: not written down, or (setting) used again
+        AnnotateWindow Again() { var t = app.TakeScreenshot(); Pump(10, () => t.IsCompleted); return app.Shot.Windows[0]; }
+        var S = app.S; Check("off: nothing was written down", (S.ShotMode, S.AnnotTool, S.AnnotSize, S.AnnotColor) == ("area", "arrow", 4, 0)); var w1 = Again(); Check("off: the next screenshot starts fresh", w1.Mode == "area" && w1.Choices == ("arrow", 4, AnnotateWindow.Palette[0]), $"{w1.Mode} {w1.Choices}");
+        S.RememberChoices = true; w1.SetShotMode("free", true); w1.SelectWhole(); Press(w1, Key.E, PhysicalKey.E); Press(w1, Key.D5, PhysicalKey.Digit5); Press(w1, Key.OemPlus, PhysicalKey.Equal); app.Shot.Close(); w1 = Again();
+        Check("on: the next one starts like the last", w1.Mode == "free" && w1.Choices == ("ellipse", 5, AnnotateWindow.Palette[4]) && app.Shot.Windows[1].Mode == "free", $"{w1.Mode} {w1.Choices}"); S.RememberChoices = false; S.ForgetChoices(); app.Shot.Close(); Pump(0.2);
         // Esc leaves everything as it was
         var again = app.TakeScreenshot(); Pump(10, () => again.IsCompleted); var e = app.Shot.Windows[0]; Press(e, Key.Escape, PhysicalKey.Escape); Check("Esc closes all editors", app.Shot == null);
+    }
+
+    /// <summary>Every kind of drawing is dragged to another place with the mouse, on a Retina display (2 pixels per point); drawing still goes first.</summary>
+    static void Moves(App app, AnnotateWindow a, Action<string, Window> shot)
+    {
+        var cmd = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        void Tool(Key k, PhysicalKey p) { a.KeyPress(k, RawInputModifiers.None, p, null); Pump(0.02); }
+        void Undo() { a.KeyPress(Key.Z, cmd, PhysicalKey.Z, null); Pump(0.02); }
+        void Redo() { a.KeyPress(Key.Z, cmd | RawInputModifiers.Shift, PhysicalKey.Z, null); Pump(0.02); }
+        void Click(Point p) { a.MouseMove(p); a.MouseDown(p, MouseButton.Left); a.MouseUp(p, MouseButton.Left); Pump(0.05); }
+        Drag(a, new(100, 120), new(1400, 800));
+        foreach (var (kind, key, phys, from, to, grip) in new (string, Key, PhysicalKey, Point, Point, Point)[]
+        {
+            ("rect", Key.R, PhysicalKey.R, new(150, 180), new(350, 300), new(250, 181)), ("ellipse", Key.E, PhysicalKey.E, new(420, 180), new(620, 300), new(520, 181)), ("line", Key.L, PhysicalKey.L, new(690, 180), new(890, 300), new(790, 240)),
+            ("arrow", Key.A, PhysicalKey.A, new(960, 180), new(1160, 300), new(1040, 228)), ("pen", Key.P, PhysicalKey.P, new(150, 400), new(350, 460), new(250, 430)), ("marker", Key.M, PhysicalKey.M, new(420, 400), new(620, 460), new(520, 430)),
+            ("pixel", Key.B, PhysicalKey.B, new(690, 400), new(890, 500), new(691, 450)), ("step", Key.N, PhysicalKey.N, new(1000, 420), new(1000, 420), new(1000, 420)), ("text", Key.T, PhysicalKey.T, new(200, 640), new(200, 640), new(215, 642)),
+        })
+        {
+            int n = a.Drawings; Tool(key, phys); if (from == to) Click(from); else Drag(a, from, to);
+            if (kind == "text") { a.KeyTextInput("Creaps"); Pump(0.1); a.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump(0.05); }
+            var m = a.Marks[^1]; Check(kind + " drawn", a.Drawings == n + 1 && m.Kind == kind, m.Kind);
+            Tool(kind == "arrow" ? Key.R : Key.A, kind == "arrow" ? PhysicalKey.R : PhysicalKey.A);
+            a.MouseMove(grip); bool shown = a.CursorNow == StandardCursorType.SizeAll; a.MouseMove(new(1330, 700)); bool gone = a.CursorNow == StandardCursorType.Cross;
+            var b0 = m.Bounds; Drag(a, grip, grip + new Point(40, 30)); var b1 = m.Bounds; Check(kind + ": move cursor on it, cross beside it", shown && gone);
+            Check(kind + ": dragged with another tool", a.Drawings == n + 1 && Math.Abs(b1.X - b0.X - 80) < 0.6 && Math.Abs(b1.Y - b0.Y - 60) < 0.6 && a.Chosen == null, $"{b1.X - b0.X:0.0}, {b1.Y - b0.Y:0.0}");
+            Undo(); var b2 = m.Bounds; Redo(); var b3 = m.Bounds; Undo(); Check(kind + ": undo and redo", b2 == b0 && b3 == b1);
+        }
+        shot("21b-moves", a);
+        int c = a.Drawings; var rect = a.Marks[0]; var r0 = rect.Bounds;
+        Tool(Key.R, PhysicalKey.R); Drag(a, new(180, 210), new(300, 270)); Check("a new shape starts inside a rectangle", a.Drawings == c + 1 && rect.Bounds == r0); Undo();
+        Tool(Key.A, PhysicalKey.A); Drag(a, new(790, 450), new(850, 380)); Check("an arrow starts inside a pixelated part", a.Drawings == c + 1); Undo();
+        Tool(Key.P, PhysicalKey.P); Drag(a, new(250, 430), new(280, 380)); Check("the pen writes over its own strokes", a.Drawings == c + 1); Undo();
+        Tool(Key.N, PhysicalKey.N); Click(new(250, 181)); Check("a number is put on a line with a click", a.Drawings == c + 1); Undo();
+        var pen = a.Marks.First(m => m.Kind == "pen"); var p0 = pen.Bounds; Tool(Key.P, PhysicalKey.P); a.MouseMove(new(250, 430)); bool cross = a.CursorNow == StandardCursorType.Cross; a.KeyPress(OperatingSystem.IsMacOS() ? Key.LWin : Key.LeftCtrl, cmd, OperatingSystem.IsMacOS() ? PhysicalKey.MetaLeft : PhysicalKey.ControlLeft, null); Check("⌘: the cursor changes at once", cross && a.CursorNow == StandardCursorType.SizeAll, a.CursorNow);
+        a.KeyRelease(OperatingSystem.IsMacOS() ? Key.LWin : Key.LeftCtrl, RawInputModifiers.None, OperatingSystem.IsMacOS() ? PhysicalKey.MetaLeft : PhysicalKey.ControlLeft, null); Check("and back when it is let go", a.CursorNow == StandardCursorType.Cross);
+        Drag(a, new(250, 430), new(260, 440), cmd); Check("⌘: the pen moves a stroke", a.Drawings == c && pen.Bounds != p0); Undo(); Tool(Key.A, PhysicalKey.A); Drag(a, new(1000, 420), new(1060, 380), cmd); Check("⌘: an arrow starts on a number", a.Drawings == c + 1); Undo();
+        Click(new(250, 181)); Check("a click on a drawing selects it and doesn't move it", a.Chosen == rect && rect.Bounds == r0);
+        a.MouseMove(new(250, 181)); a.MouseDown(new(250, 181), MouseButton.Left); a.MouseMove(new(300, 220)); a.MouseMove(new(320, 240)); shot("21c-moving", a); a.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); a.MouseUp(new(320, 240), MouseButton.Left); Check("Esc in the middle of a move puts it back", rect.Bounds == r0 && app.Shot != null);
+        var area = a.Area; Tool(Key.C, PhysicalKey.C); Drag(a, new(250, 181), new(260, 191)); Check("the area tool moves the area, not the drawing", a.Area.X == area.X + 20 && rect.Bounds == r0); Drag(a, new(260, 191), new(250, 181));
+        // pixelate hides what is at its new place, as if it had been drawn there
+        void Clear() { while (a.Drawings > 0) { Tool(Key.V, PhysicalKey.V); var b = a.Marks[^1].Kind == "pixel" ? a.Marks[^1].Bounds.Center : default; Undo(); } }
+        Clear(); static byte[] Bytes(AnnotateWindow w, PixelRect r) { using var all = w.RenderSelection(); var p = new byte[r.Width * r.Height * 4]; var pin = System.Runtime.InteropServices.GCHandle.Alloc(p, System.Runtime.InteropServices.GCHandleType.Pinned); try { all.CopyPixels(r, pin.AddrOfPinnedObject(), p.Length, r.Width * 4); } finally { pin.Free(); } return p; }
+        double Diff(byte[] x, byte[] y) { long s = 0; for (int i = 0; i < x.Length; i++) s += Math.Abs(x[i] - y[i]); return s / (double)x.Length; }
+        // the edge of the first card of the made-up desktop lies in both places
+        var home = new PixelRect(150, 700, 300, 200); var there = new PixelRect(850, 700, 300, 200); byte[] cleanHome = Bytes(a, home), cleanThere = Bytes(a, there);
+        Point At(PixelRect r, double x, double y) => new((area.X + r.X + r.Width * x) / 2, (area.Y + r.Y + r.Height * y) / 2);
+        Tool(Key.B, PhysicalKey.B); Drag(a, At(home, 0, 0), At(home, 1, 1)); Tool(Key.A, PhysicalKey.A); var edge = At(home, 0, 0.5); Drag(a, edge, edge + new Point(350, 0)); var moved = Bytes(a, there); double left = Diff(Bytes(a, home), cleanHome);
+        Clear(); Tool(Key.B, PhysicalKey.B); Drag(a, At(there, 0, 0), At(there, 1, 1)); var fresh = Bytes(a, there); Check("pixelate moved: the old place is clear, the new one hidden as if drawn there", left == 0 && Diff(moved, fresh) < 0.05 && Diff(fresh, cleanThere) > 0.5, $"{left:0.00} {Diff(moved, fresh):0.000} {Diff(fresh, cleanThere):0.0}");
+        Clear(); a.ClearSelection(); Pump(0.05); Check("clean start for the next test", a.Drawings == 0 && !a.Selected);
     }
 
     static void Tooltips(App app, Action<string, Window> shot)

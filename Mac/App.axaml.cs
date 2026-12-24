@@ -117,6 +117,8 @@ public partial class App : Application
     internal RegionFrame Frame => frame;
     internal CountdownWindow Countdown => countdown;
     internal ShotSession Shot => shot;
+    internal CaptureTarget LastTarget;
+    internal void TestHotkey(int id) => OnHotkey(id);
 #endif
 
     /// <summary>Changes the language: the main window and the menu switch immediately.</summary>
@@ -159,6 +161,7 @@ public partial class App : Application
     async Task Toggle(SourceKind? kind)
     {
         if (countdown != null) { countdown.Cancel(); return; }
+        if (waiting && kind == null) { RegionSelector.ConfirmOpen(); return; }   // the shortcut again: this area is right, start
         if (Busy) return;
         if (Session != null) await StopRecording(); else await StartRecording(kind, null);
     }
@@ -293,7 +296,7 @@ public partial class App : Application
         {
             case "audio": return new CaptureTarget { Kind = SourceKind.Audio };
             case "all": return new CaptureTarget { Kind = SourceKind.All };
-            case "region": return SavedRegion is { } r ? RegionTarget(r) : null;   // null: the area must be chosen first
+            case "region": return null;   // the area must be confirmed first, also one left from before
             case "window":
                 // with the shortcut: the front window; the list has it first
                 var wins = await RecordingSession.Windows();
@@ -315,22 +318,24 @@ public partial class App : Application
     };
 
     bool picking;   // the area selector covers the screen: shortcuts must not start anything behind it
+    bool waiting;   // it shows the area of the recording that is about to start and waits for the user's OK
 
-    public async Task<bool> PickRegion()
+    /// <summary>record: the recording starts as soon as the area is confirmed (Start button, Return or the recording shortcut).</summary>
+    public async Task<bool> PickRegion(bool record = false)
     {
         if (picking) return false;
-        picking = true;
-        try { return await PickNow(); } finally { picking = false; }
+        picking = true; waiting = record;
+        try { return await PickNow(record); } finally { picking = waiting = false; }
     }
 
-    async Task<bool> PickNow()
+    async Task<bool> PickNow(bool record)
     {
         bool hadMain = main != null;
         main?.Hide();
         await Task.Delay(150);
-        var r = await RegionSelector.Pick(SavedRegion);
+        var r = await RegionSelector.Pick(SavedRegion, record, Hotkey.Show(S.HotkeyToggle));
         if (r is { } v) { S.RegionX = (int)v.X; S.RegionY = (int)v.Y; S.RegionW = (int)v.Width; S.RegionH = (int)v.Height; S.Save(); }
-        if (hadMain && main != null) { main.Show(); main.Activate(); }
+        if (hadMain && main != null && !(record && r != null)) { main.Show(); main.Activate(); }
         StateChanged?.Invoke();
         return r != null;
     }
@@ -351,9 +356,9 @@ public partial class App : Application
             var target = await ResolveTarget(forced, given);
             if (target == null)
             {
-                if (!await PickRegion()) return;
-                target = await ResolveTarget(forced, null);
-                if (target == null) return;
+                // area: show the one from before (or let the user draw one) and wait for the OK
+                if (!await PickRegion(record: true) || SavedRegion is not { } area) return;
+                target = RegionTarget(area);
             }
             main?.Close();
             if (S.CountdownOn)
@@ -363,11 +368,16 @@ public partial class App : Application
                 if (!go) { LastMessage = Loc.T("main.countdownCancelled"); return; }
             }
             sess = new RecordingSession(S, target);
+#if LOCAL_TESTS
+            LastTarget = target;
+#endif
             // our windows first: the engine can only leave out what it finds when it starts
             if (S.ShowIndicator) { pill = new PillWindow(sess, target, HomeOf(target)); pill.Open(); }
             if (target.Kind == SourceKind.Region) { frame = new RegionFrame(target.Region); frame.Open(); }
             await sess.StartAsync();
             Session = sess;
+            // the choice was for this recording; the next one starts from the standard source again
+            if (!S.RememberChoices && forced == null) { S.ForgetSource(); S.Save(); }
             pill?.Recording();
             if (!string.IsNullOrEmpty(sess.Warning)) Notify(Loc.T("toast.warnTitle"), sess.Warning.Trim(), true);
             tick.Start();
