@@ -585,9 +585,10 @@ static partial class MacTests
         Pump(1); Check("notification after saving", ShotToast.Open.Count == 1); if (ShotToast.Open.Count > 0) shot("29-notification-shot", ShotToast.Open[0]); ShotToast.CloseAll();
         // the last choices: not written down, or (setting) used again
         AnnotateWindow Again() { var t = app.TakeScreenshot(); Pump(10, () => t.IsCompleted); return app.Shot.Windows[0]; }
-        var S = app.S; Check("off: nothing was written down", (S.ShotMode, S.AnnotTool, S.AnnotSize, S.AnnotColor) == ("area", "arrow", 4, 0)); var w1 = Again(); Check("off: the next screenshot starts fresh", w1.Mode == "area" && w1.Choices == ("arrow", 4, AnnotateWindow.Palette[0]), $"{w1.Mode} {w1.Choices}");
+        var S = app.S; Check("off: nothing was written down", (S.ShotMode, S.AnnotTool, S.AnnotSize, S.AnnotColor) == ("area", "rect", 4, 0)); var w1 = Again(); w1.SelectWhole(); Press(w1, Key.P, PhysicalKey.P); Press(w1, Key.OemPlus, PhysicalKey.Equal); app.Shot.Close(); w1 = Again();
+        Check("off: the next screenshot starts with the rectangle, the thickness stays", w1.Mode == "area" && w1.Choices == ("rect", 5, AnnotateWindow.Palette[0]) && S.AnnotSize == 5 && S.AnnotTool == "rect", $"{w1.Mode} {w1.Choices}");
         S.RememberChoices = true; w1.SetShotMode("free", true); w1.SelectWhole(); Press(w1, Key.E, PhysicalKey.E); Press(w1, Key.D5, PhysicalKey.Digit5); Press(w1, Key.OemPlus, PhysicalKey.Equal); app.Shot.Close(); w1 = Again();
-        Check("on: the next one starts like the last", w1.Mode == "free" && w1.Choices == ("ellipse", 5, AnnotateWindow.Palette[4]) && app.Shot.Windows[1].Mode == "free", $"{w1.Mode} {w1.Choices}"); S.RememberChoices = false; S.ForgetChoices(); app.Shot.Close(); Pump(0.2);
+        Check("on: the next one starts like the last", w1.Mode == "free" && w1.Choices == ("ellipse", 6, AnnotateWindow.Palette[4]) && app.Shot.Windows[1].Mode == "free", $"{w1.Mode} {w1.Choices}"); S.RememberChoices = false; S.ForgetChoices(); app.Shot.Close(); Pump(0.2);
         // Esc leaves everything as it was
         var again = app.TakeScreenshot(); Pump(10, () => again.IsCompleted); var e = app.Shot.Windows[0]; Press(e, Key.Escape, PhysicalKey.Escape); Check("Esc closes all editors", app.Shot == null);
     }

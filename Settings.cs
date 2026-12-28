@@ -52,8 +52,8 @@ public class Settings
     public string SkippedVersion { get; set; } = "";
     public bool AlwaysOnTop { get; set; } = false;  // main window always on top
     /// <summary>
-    /// Off (default): the one-off choices (screenshot mode, tool, colour, thickness; recording source and area) start from the standard
-    /// ones every time. On: the last used ones are kept, also over a restart.
+    /// Off (default): the one-off choices (screenshot mode, tool, colour; recording source and area) start from the standard
+    /// ones every time. On: the last used ones are kept, also over a restart. The thickness is a preference: it is always kept.
     /// </summary>
     public bool RememberChoices { get; set; }
 
@@ -75,14 +75,14 @@ public class Settings
     public string Language { get; set; } = "";
 
     // Screenshot editor: last tool / thickness / color
-    public string AnnotTool { get; set; } = "arrow";
+    public string AnnotTool { get; set; } = "rect";
     public int AnnotSize { get; set; } = 4;
     public int AnnotColor { get; set; } = 0;
     /// <summary>How a screenshot area is chosen: "area" (rectangle), "free" (freeform) or "full" (whole screen). Last used.</summary>
     public string ShotMode { get; set; } = "area";
 
-    /// <summary>The screenshot editor starts with the standard way of selecting, tool, thickness and colour again.</summary>
-    public void ForgetShot() { ShotMode = "area"; AnnotTool = "arrow"; AnnotSize = 4; AnnotColor = 0; }
+    /// <summary>The screenshot editor starts with the standard way of selecting, tool (rectangle) and colour again. The thickness stays.</summary>
+    public void ForgetShot() { ShotMode = "area"; AnnotTool = "rect"; AnnotColor = 0; }
     /// <summary>The next recording starts from "Screen" again. Which screen that is stays: it is a device, like the microphone.</summary>
     public void ForgetSource() { Source = "screen"; RegionX = RegionY = RegionW = RegionH = 0; }
     public void ForgetChoices() { ForgetShot(); ForgetSource(); }

@@ -23,7 +23,7 @@ Ekran kartı varsa kayıt ekran kartında yapılır; 1440p 60 fps bile akıcı k
   seçtirip üstüne çizdirir: ok, çizgi, dikdörtgen, elips,
   kalem, vurgulayıcı, yazı, numaralı adımlar ve pikselleştirme. Panoya kopyala ya da PNG/JPEG kaydet.
   Çizimler hangi araç seçili olursa olsun sürüklenerek taşınır (`Ctrl`, Mac'te `⌘` basılıyken taşıma ile çizme yer değiştirir).
-- **Her seferinde temiz başlangıç:** ekran görüntüsü biçimi, araç, renk, kalınlık, kayıt kaynağı ve alanı standart seçimlere döner.
+- **Her seferinde temiz başlangıç:** ekran görüntüsü biçimi, araç (dikdörtgen), renk, kayıt kaynağı ve alanı standart seçimlere döner; kalınlık ayarladığın gibi kalır.
   Ayarlar'daki *Son seçimlerimi hatırla* bunları saklar.
 - **HDR ekranlar:** Windows HDR açıkken kayıtlar ve ekran görüntüleri ekranda göründüğü gibi olur: HDR masaüstü kayan
   noktalı olarak yakalanır ve ekran kartında dönüştürülür; Windows'un *SDR içerik parlaklığı* beyaz kabul edilir, çok parlak

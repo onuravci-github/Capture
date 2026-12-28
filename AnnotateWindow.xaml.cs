@@ -33,7 +33,7 @@ public partial class AnnotateWindow : Window
     readonly List<Native.MonitorInfo> mons = Native.ListMonitors();
     double dpi = 1;
     string tool = "area";
-    string drawTool = "arrow";
+    string drawTool = "rect";
     Color color = Color.FromRgb(0xFF, 0x3B, 0x47);
     double size = 4;
     bool fill;
@@ -122,9 +122,9 @@ public partial class AnnotateWindow : Window
         if (S != null)
         {
             if (!string.IsNullOrEmpty(S.AnnotTool) && S.AnnotTool != "area" && S.AnnotTool != "select") drawTool = S.AnnotTool;
-            size = Math.Clamp(S.AnnotSize, 1, 24);
             if (S.AnnotColor is >= 0 and < 9) color = Palette[S.AnnotColor];
         }
+        if (App.Me?.S is { } all) size = Math.Clamp(all.AnnotSize, 1, 24);   // the thickness is always kept
         SizeSlider.Value = size;
         SelectColor(color);
         SetShotMode(S?.ShotMode is "free" or "full" ? S.ShotMode : "area", false);
@@ -145,7 +145,7 @@ public partial class AnnotateWindow : Window
         };
     }
 
-    /// <summary>The settings, if the user wants the last choices remembered; otherwise null: every screenshot starts fresh.</summary>
+    /// <summary>The settings, if the user wants the last choices remembered; otherwise null: every screenshot starts fresh (except for the thickness).</summary>
     static Settings Kept => App.Me?.S is { RememberChoices: true } s ? s : null;
     static ModifierKeys Mods => TestMods ?? Keyboard.Modifiers;
     internal static ModifierKeys? TestMods = null;
@@ -269,7 +269,7 @@ public partial class AnnotateWindow : Window
     {
         size = Math.Round(e.NewValue);
         if (SizeValue != null) SizeValue.Text = size.ToString("0");
-        if (IsLoaded && Kept is { } k) { k.AnnotSize = (int)size; k.Save(); }
+        if (IsLoaded && App.Me?.S is { } k) { k.AnnotSize = (int)size; k.Save(); }
         if (editing != null) editing.FontSize = FontSizeFor(size);
         ApplyStyleToSelected();
     }

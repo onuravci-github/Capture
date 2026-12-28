@@ -23,8 +23,8 @@ Recording runs on the graphics card when one is available, so even 1440p at 60 f
   full screen, and draw on it: arrow, line, rectangle, ellipse,
   pen, highlighter, text, numbered steps and pixelate. Drag a drawing to move it, with any tool (hold `Ctrl`, `⌘` on a Mac, to
   switch between moving and drawing). Copy to the clipboard or save as PNG/JPEG.
-- **Fresh start every time:** screenshot mode, tool, color, thickness and the recording source and area go back to the standard
-  choices. *Remember my last choices* in Settings keeps them instead.
+- **Fresh start every time:** screenshot mode, tool (rectangle), color and the recording source and area go back to the standard
+  choices; the thickness stays as you set it. *Remember my last choices* in Settings keeps them instead.
 - **HDR displays:** with Windows HDR on, recordings and screenshots look the way the screen does: the HDR desktop is
   captured in floating point and converted on the graphics card, mapping Windows' *SDR content brightness* to white and
   rolling bright highlights off softly. Optional *Record HDR (HDR10)* (Settings, shown only on an HDR display) records

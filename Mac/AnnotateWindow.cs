@@ -145,7 +145,7 @@ sealed class AnnotateWindow : Window
     readonly ToggleButton fillBtn;
     public MacDisplay Display { get; }
 
-    string tool = "area", drawTool = "arrow", shotMode = "area";
+    string tool = "area", drawTool = "rect", shotMode = "area";
     Color color = Palette[0];
     double size = 4;
     bool fill;
@@ -158,7 +158,7 @@ sealed class AnnotateWindow : Window
     TextBox editing; Border editBox; Point editAt;
 
     static Settings S => App.Me?.S;
-    /// <summary>The settings, if the user wants the last choices remembered; otherwise null: every screenshot starts fresh.</summary>
+    /// <summary>The settings, if the user wants the last choices remembered; otherwise null: every screenshot starts fresh (except for the thickness).</summary>
     static Settings Kept => S is { RememberChoices: true } s ? s : null;
     bool HasSel => sel.Width >= 2 && sel.Height >= 2;
 
@@ -189,14 +189,14 @@ sealed class AnnotateWindow : Window
         if (Kept is { } last)
         {
             if (toolBtns.ContainsKey(last.AnnotTool ?? "") && last.AnnotTool is not ("area" or "select")) drawTool = last.AnnotTool;
-            size = Math.Clamp(last.AnnotSize, 1, 24);
             if (last.AnnotColor is >= 0 and < 9) color = Palette[last.AnnotColor];
         }
+        if (S is { } all) size = Math.Clamp(all.AnnotSize, 1, 24);   // the thickness is always kept
         sizeSlider.Value = size; sizeValue.Text = size.ToString("0");
         sizeSlider.ValueChanged += (_, e) =>
         {
             size = Math.Round(e.NewValue); sizeValue.Text = size.ToString("0");
-            if (Kept is { } k) { k.AnnotSize = (int)size; k.Save(); }
+            if (S is { } k) { k.AnnotSize = (int)size; k.Save(); }
             StyleEdit(); Restyle();
         };
         foreach (var w in swatches) w.IsChecked = (Color)w.Tag == color;
